@@ -36,6 +36,7 @@ class OpenAIRecommendationEngine(RecommendationEngine):
         except pydantic.ValidationError as error:
             raise RecommendationUnavailable("The AI service returned an unexpected format.") from error
 
+        print(f"[recommendations] OpenAI answered with model {response.model}")
         if response.output_parsed is None:  # refusal, or the answer was cut off
             raise RecommendationUnavailable(f"The AI service gave no answer (status: {response.status}).")
         return to_recommendations(response.output_parsed)

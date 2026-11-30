@@ -168,7 +168,7 @@ class OpenAIEngineTests(ApiTestCase):
 
     def test_sends_the_summary_and_reads_structured_picks(self):
         picks = _Picks(recommendations=[_Pick(movie_id=11, score=0.8, reason=" The Dune saga continues. ")])
-        engine = self.engine_with_response(SimpleNamespace(status="completed", output_parsed=picks))
+        engine = self.engine_with_response(SimpleNamespace(status="completed", model="gpt-5.4-mini", output_parsed=picks))
 
         result = engine.recommend(self.PROFILE, 3)
 
@@ -179,7 +179,7 @@ class OpenAIEngineTests(ApiTestCase):
         self.assertIn("Dune: Part Three", kwargs["input"])
 
     def test_refusal_or_missing_output_is_reported_as_unavailable(self):
-        engine = self.engine_with_response(SimpleNamespace(status="incomplete", output_parsed=None))
+        engine = self.engine_with_response(SimpleNamespace(status="incomplete", model="gpt-5.4-mini", output_parsed=None))
         with self.assertRaises(RecommendationUnavailable):
             engine.recommend(self.PROFILE, 3)
 
