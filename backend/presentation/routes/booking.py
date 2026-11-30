@@ -68,3 +68,15 @@ def confirm_email():
 @login_required(role="CUSTOMER")
 def payment_page():
     return service_response(booking_service.get_payment_page(current_user()))
+
+
+@booking_bp.post("/api/booking/pay")
+@login_required(role="CUSTOMER")
+def pay():
+    return service_response(booking_service.pay(current_user(), _json_body()))
+
+
+@booking_bp.get("/api/booking/confirmation/<int:booking_id>")
+@login_required(role="CUSTOMER")
+def confirmation(booking_id):
+    return service_response(booking_service.get_confirmation(current_user(), booking_id))

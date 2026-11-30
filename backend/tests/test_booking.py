@@ -1,4 +1,6 @@
-"""Test cases: the booking flow (tickets, seat map, seat selection, checkout) and seat holds."""
+"""Test cases: the booking flow (tickets, seat map, seat selection, checkout, payment) and seat holds."""
+from datetime import date
+
 from backend.data_access.db import db_transaction
 from backend.tests.helpers import ApiTestCase, make_customer
 
@@ -290,8 +292,79 @@ class CheckoutTests(ApiTestCase):
         data = page.get_json()
         self.assertEqual(data["order"]["totalBeforeTax"], 32.0)
         self.assertEqual(data["email"], self.email)
-        self.assertFalse(data["paymentProcessing"])
+        self.assertTrue(data["paymentProcessing"])
+        self.assertEqual(data["subtotal"], 32.0)
+        self.assertEqual(data["tax"], 2.24)
+        self.assertEqual(data["total"], 34.24)
         self.assertEqual(data["savedCards"], [])
+
+    def pay_ready(self, client):
+        self.reserve(client)
+        self.login(client, self.email)
+        client.post("/api/booking/email", json={})
+
+    GOOD_CARD = {
+        "cardholderName": "Test Customer", "number": "4242424242424242",
+        "expiration": f"{date.today().year + 3}-12", "cvv": "123",
+    }
+
+    def test_successful_payment_books_seats_and_creates_the_order(self):
+        client = self.client()
+        self.pay_ready(client)
+        paid = client.post("/api/booking/pay", json={"card": self.GOOD_CARD})
+        self.assertEqual(paid.status_code, 200, paid.get_json())
+        order = paid.get_json()["order"]
+        self.assertEqual(order["total"], 34.24)
+        self.assertEqual(len(order["seats"]), 3)
+
+        counts = self.seats_of(self.client(), self.show["showId"])["counts"]
+        self.assertEqual(counts["HELD"], 0)
+        with db_transaction() as conn:
+            booked = conn.execute(
+                "SELECT COUNT(*) FROM tickets t JOIN show_seats ss ON ss.show_seat_id = t.show_seat_id "
+                "WHERE ss.status = 'BOOKED' AND ss.show_id = ?", (self.show["showId"],)
+            ).fetchone()[0]
+        self.assertGreaterEqual(booked, 3)
+
+        booking_id = int(order["orderNumber"].replace("CES-", ""))
+        again = client.get(f"/api/booking/confirmation/{booking_id}")
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(again.get_json()["order"]["total"], 34.24)
+        # the booking in progress is finished: paying again has nothing to pay for
+        self.assertEqual(client.post("/api/booking/pay", json={"card": self.GOOD_CARD}).status_code, 409)
+
+    def test_declined_card_keeps_the_seats_held(self):
+        client = self.client()
+        self.pay_ready(client)
+        declined = client.post("/api/booking/pay", json={"card": {**self.GOOD_CARD, "number": "4000000000000002"}})
+        self.assertIn(declined.status_code, (400, 402))
+        retry = client.post("/api/booking/pay", json={"card": self.GOOD_CARD})
+        self.assertEqual(retry.status_code, 200, retry.get_json())
+
+    def test_invalid_card_is_rejected(self):
+        client = self.client()
+        self.pay_ready(client)
+        response = client.post("/api/booking/pay", json={"card": {**self.GOOD_CARD, "number": "1234"}})
+        self.assertEqual(response.status_code, 400)
+
+    def test_payment_fails_after_the_hold_expires(self):
+        client = self.client()
+        self.pay_ready(client)
+        with db_transaction() as conn:
+            conn.execute("UPDATE show_seats SET held_until = '2000-01-01T00:00:00Z' WHERE status = 'HELD'")
+        response = client.post("/api/booking/pay", json={"card": self.GOOD_CARD})
+        self.assertEqual(response.status_code, 409)
+
+    def test_expired_holds_are_released_automatically(self):
+        from backend.application.services import booking as booking_service
+        client = self.client()
+        self.reserve(client)
+        with db_transaction() as conn:
+            conn.execute("UPDATE show_seats SET held_until = '2000-01-01T00:00:00Z' WHERE status = 'HELD'")
+        self.assertEqual(booking_service.release_expired_holds(), 3)
+        with db_transaction() as conn:
+            left = conn.execute("SELECT COUNT(*) FROM show_seats WHERE status = 'HELD'").fetchone()[0]
+        self.assertEqual(left, 0)
 
     def test_checkout_without_seats(self):
         client = self.client()

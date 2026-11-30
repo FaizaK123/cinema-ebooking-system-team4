@@ -422,44 +422,61 @@ async function renderBookingPage() {
         document.getElementById("child-ticket"),
         document.getElementById("senior-ticket")
     ];
-    const rows = ["A", "B", "C", "D", "E"];
+    const rows = [];
+    let seatData = [];
+    try {
+        const seatResponse = await fetch(`/api/shows/${showId}/seats`);
+        if (seatResponse.ok) {
+            seatData = (await seatResponse.json()).seats;
+        }
+    } catch (error) {
+        console.error("Could not load the seat map:", error);
+    }
 
-    rows.forEach(function (row) {
-        for (let number = 1; number <= 8; number += 1) {
-            const seat = document.createElement("button");
+    seatLayout.style.gridTemplateColumns =
+        "repeat(" + Math.max(1, ...seatData.map(function (s) { return s.number; })) + ", 45px)";
 
-            seat.type = "button";
-            seat.className = "booking-seat";
-            seat.textContent = row + number;
+    seatData.forEach(function (seatInfo) {
+        const seat = document.createElement("button");
 
-            seat.addEventListener("click", function () {
-                if (!seat.classList.contains("selected")) {
-                    const ticketCount = ticketInputs.reduce(
-                        function (count, input) {
-                            return count + (Number(input.value) || 0);
-                        },
-                        0
-                    );
-                    const selectedSeatCount =
-                        seatLayout.querySelectorAll(".booking-seat.selected").length;
+        seat.type = "button";
+        seat.className = "booking-seat";
+        seat.textContent = seatInfo.label;
+        seat.dataset.seatId = seatInfo.seatId;
 
-                    if (ticketCount === 0) {
-                        alert("Select your tickets before choosing seats.");
-                        return;
-                    }
+        if (seatInfo.status === "BOOKED" || seatInfo.status === "HELD") {
+            seat.classList.add("taken");
+            seat.disabled = true;
+            seat.title = seatInfo.status === "BOOKED" ? "Already booked" : "Being reserved by another customer";
+        }
 
-                    if (selectedSeatCount >= ticketCount) {
-                        alert("You can select only one seat per ticket.");
-                        return;
-                    }
+        seat.addEventListener("click", function () {
+            if (!seat.classList.contains("selected")) {
+                const ticketCount = ticketInputs.reduce(
+                    function (count, input) {
+                        return count + (Number(input.value) || 0);
+                    },
+                    0
+                );
+                const selectedSeatCount =
+                    seatLayout.querySelectorAll(".booking-seat.selected").length;
+
+                if (ticketCount === 0) {
+                    alert("Select your tickets before choosing seats.");
+                    return;
                 }
 
-                seat.classList.toggle("selected");
-                updateBookingSummary();
-            });
+                if (selectedSeatCount >= ticketCount) {
+                    alert("You can select only one seat per ticket.");
+                    return;
+                }
+            }
 
-            seatLayout.appendChild(seat);
-        }
+            seat.classList.toggle("selected");
+            updateBookingSummary();
+        });
+
+        seatLayout.appendChild(seat);
     });
 
     ticketInputs.forEach(function (input) {

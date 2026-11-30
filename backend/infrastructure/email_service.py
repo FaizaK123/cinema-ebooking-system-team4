@@ -98,6 +98,29 @@ class EmailService:
         return EmailService.send(to_address, promotion["emailSubject"], body)
 
     @staticmethod
+    def send_order_confirmation(first_name, to_address, order):
+        """Receipt sent after a successful payment. `order` is the confirmation dict built by the booking service."""
+        ticket_lines = "\n".join(
+            f"  - {t['quantity']} x {t['label']} (${t['pricePerTicket']:.2f} each)" for t in order["tickets"]
+        )
+        body = (
+            f"Hi {first_name},\n\n"
+            f"Your booking is confirmed! Order number: {order['orderNumber']}\n\n"
+            f"Movie:    {order['movie']['title']}\n"
+            f"Date:     {order['show']['date']}\n"
+            f"Time:     {order['show']['timeLabel']}\n"
+            f"Showroom: {order['show']['showroom']}\n"
+            f"Seats:    {', '.join(order['seats'])}\n\n"
+            f"Tickets:\n{ticket_lines}\n\n"
+            f"Subtotal: ${order['subtotal']:.2f}\n"
+            f"Tax:      ${order['tax']:.2f}\n"
+            f"Total:    ${order['total']:.2f}\n"
+            f"Paid with: {order['paymentMethod']}\n\n"
+            "Please show this email at the theater. Enjoy the movie!\n"
+        )
+        return EmailService.send(to_address, f"Your Cinema E-Booking order {order['orderNumber']}", body)
+
+    @staticmethod
     def send_account_change(user_first_name, to_address, changes):
         """Security notice sent whenever profile, address, card or password details change."""
         change_lines = "\n".join(f"  - {change}" for change in changes)

@@ -83,6 +83,14 @@
     color: white;
 }
 
+.booking-seat.taken,
+.booking-seat:disabled {
+    background-color: #555;
+    color: #bbb;
+    border-color: #333;
+    cursor: not-allowed;
+}
+
 .booking-summary-section p {
     font-size: 1.05em;
 }
