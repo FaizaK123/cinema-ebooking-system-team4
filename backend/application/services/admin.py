@@ -9,6 +9,7 @@ from backend.data_access.repositories import (
     AdminRepository,
     MovieRepository,
     PromotionRepository,
+    RecommendationRepository,
     ShowRepository,
     ShowroomRepository,
 )
@@ -68,6 +69,7 @@ def add_movie(data, poster_file):
                 poster_path.unlink(missing_ok=True)
                 return _errors_result({"title": "A movie with this title already exists."}, 409)
             movie_id = MovieRepository.create(conn, movie)
+            RecommendationRepository.clear_all(conn)  # the new movie should be considered for everyone
     except Exception:
         poster_path.unlink(missing_ok=True)
         raise

@@ -6,6 +6,7 @@ Layers:
     backend/application/        application use cases and business rules
     backend/data_access/         repositories and database connections
     backend/infrastructure/      configuration and external integrations
+    backend/recommendation_service/  separate Recommendation Service component (AI engines: OpenAI or Claude)
 """
 import os
 from datetime import timedelta
@@ -21,6 +22,7 @@ from backend.presentation.routes.auth import auth_bp
 from backend.presentation.routes.booking import booking_bp
 from backend.presentation.routes.movies import movies_bp
 from backend.presentation.routes.profile import profile_bp
+from backend.presentation.routes.recommendations import recommendations_bp
 
 app = Flask(__name__, static_folder=str(config.FRONTEND_DIR), static_url_path="")
 app.config.update(
@@ -36,6 +38,7 @@ app.register_blueprint(auth_bp)
 app.register_blueprint(profile_bp)
 app.register_blueprint(admin_bp)
 app.register_blueprint(booking_bp)
+app.register_blueprint(recommendations_bp)
 
 
 @app.errorhandler(413)
