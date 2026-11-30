@@ -108,3 +108,55 @@
 .filter-list {
     margin-left: 0.75em;
 }
+
+/* Home_Page.html Recommended for You Section CSS */
+.recommended-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75em;
+}
+
+.recommendations-refresh-button {
+    background: none;
+    border: 1px solid white;
+    border-radius: 50%;
+    color: white;
+    width: 2em;
+    height: 2em;
+    cursor: pointer;
+}
+
+.recommendations-refresh-button:hover:not(:disabled) {
+    color: red;
+    border-color: red;
+}
+
+.recommendations-refresh-button:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+.recommendations-status:empty {
+    display: none;
+}
+
+.recommendation-reason {
+    max-width: 12em;
+    margin: 0;
+    text-align: center;
+    font-size: 11px;
+    font-style: italic;
+    line-height: 1.3;
+    opacity: 0.85;
+}
+
+/* Reasons differ in length, so stretch every card to the tallest one; the heart's margin-top: auto
+   then lines up the hearts and buttons along the bottom. */
+.homepage-posters-section.recommended {
+    align-items: stretch;
+}
+
+.homepage-posters-section.recommended .movie-card {
+    height: auto;
+    min-height: 26em;
+}

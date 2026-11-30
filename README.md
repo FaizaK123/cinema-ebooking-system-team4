@@ -29,6 +29,12 @@ MAIL_FROM=parkercant12345@gmail.com
 Without a `.env` file the app still works: each email is saved as a text file in
 `backend/instance/outbox/` and printed in the terminal, so you can open the links from there.
 
+**AI recommendations:** set `OPENAI_API_KEY=` (or `ANTHROPIC_API_KEY=` for Claude) in
+`backend/.env` to have AI pick the "Recommended for You" movies on the home page (ask Anto for the key; never commit it).
+Recommendations are AI-only: without a key the home page says they aren't available. The Recommendation
+Service lives in `backend/recommendation_service/`; it only ever receives anonymous taste data
+(favorite genres, favorite titles, aggregate popularity counts), never names, emails, payment data or orders.
+
 ### 2. Run the app
 - **Windows:** run `run.bat`
 - **macOS:** run `run.sh`
