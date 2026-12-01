@@ -65,7 +65,7 @@ async function loadHomeMovies() {
     checkedGenres.forEach(box => params.append("genre", box.value));
 
     const response = await fetch(`/api/movies?${params}`);
-    const movies = await response.json();
+    const movies = filterByShowingDate(await response.json());
 
     const currentMovies = movies.filter(movie => movie.isCurrent);
     const upcomingMovies = movies.filter(movie => !movie.isCurrent);
@@ -253,6 +253,51 @@ renderFilterOptions(showtimeOptions, ".homepage-filter-date-section .filter-list
 const genreSection = document.querySelector(".homepage-filter-genre-section");
 if (genreSection) {
     genreSection.addEventListener("change", () => loadHomeMovies());
+}
+
+const dateSection = document.querySelector(".homepage-filter-date-section");
+if (dateSection) {
+    dateSection.addEventListener("change", () => loadHomeMovies());
+}
+
+/* - Showing Date filter: keep only movies with a showtime on one of the checked days */
+function localIsoDate(date) {
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function daysFromToday(offset, count = 1) {
+    const days = [];
+    for (let i = 0; i < count; i += 1) {
+        const date = new Date();
+        date.setDate(date.getDate() + offset + i);
+        days.push(localIsoDate(date));
+    }
+    return days;
+}
+
+/* The dates (YYYY-MM-DD, local time) each "Showing Date" option stands for. */
+function datesForShowingOption(option) {
+    const weekday = new Date().getDay();  // 0 = Sunday ... 6 = Saturday
+    if (option === "today") return daysFromToday(0);
+    if (option === "tomorrow") return daysFromToday(1);
+    if (option === "weekend") {
+        if (weekday === 0) return daysFromToday(0);          // Sunday: just today
+        return daysFromToday(6 - weekday, 2);                // this Saturday and Sunday
+    }
+    if (option === "next-week") {
+        const toNextMonday = ((8 - weekday) % 7) || 7;
+        return daysFromToday(toNextMonday, 7);               // next Monday through Sunday
+    }
+    return [];
+}
+
+function filterByShowingDate(movies) {
+    const checked = Array.from(document.querySelectorAll(".homepage-filter-date-section input:checked"));
+    if (checked.length === 0) return movies;
+    const wanted = new Set(checked.flatMap((box) => datesForShowingOption(box.value)));
+    return movies.filter((movie) => (movie.showings || []).some((showing) => wanted.has(showing.date)));
 }
 
 /* ---------------------------------------------------------------- Movie_Page.html handling */
