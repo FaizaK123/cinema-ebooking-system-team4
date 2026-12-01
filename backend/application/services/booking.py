@@ -614,6 +614,7 @@ def pay(user, data):
     booking_session.clear_booking()
     booking_session.remember_order(booking_id)
     order = _order_payload(f"CES-{booking_id:06d}", summary, subtotal, tax, total, method)
+    order["paymentReference"] = charge.reference
     emailed = EmailService.send_order_confirmation(user.first_name, draft["email"], order)
     return ServiceResult({
         "message": "Payment successful. Your booking is confirmed!",
@@ -654,6 +655,15 @@ def get_confirmation(user, booking_id):
     order = _order_payload(f"CES-{booking_id:06d}", summary, subtotal, round(total - subtotal, 2), total, None)
     order["status"] = found["booking"]["status"]
     order["paidAt"] = payment["paid_at"] if payment else None
+    order["paymentReference"] = payment["provider_reference"] if payment else None
+    order["ticketDetails"] = [
+        {
+            "ticketNumber": f"TKT-{row['ticket_id']:06d}",
+            "type": TICKET_LABELS[row["category"]],
+            "seat": f"{row['row_label']}{row['seat_number']}",
+        }
+        for row in rows
+    ]
     return ServiceResult({"order": order})
 
 
