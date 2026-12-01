@@ -35,6 +35,10 @@ SHOWTIME_DAYS = 7  # today and the next 6 days
 SLOTS = ["09:00", "12:00", "15:00", "18:00", "21:00"]
 SEED_BOOKER_EMAIL = "seed-bookings@ces.local"  # owns the pre-booked seats; suspended, so nobody can log in as it
 
+# Movies whose run ends soon, so the home page's "Showing Date" filter visibly changes the list:
+# title -> (days it keeps playing, counting today, movie that takes over its later showtimes).
+LIMITED_RUNS = {"Spider-Man: Across the Spider-Verse": (3, "Oppenheimer")}
+
 
 def normalize_showtime_spacing(conn):
     """Move legacy conflicting starts to three-hour slots without changing show or booking IDs."""
@@ -172,13 +176,37 @@ def seed_showtimes(conn):
     return created, booked
 
 
+def apply_limited_runs(conn):
+    """Hand a limited-run movie's showtimes after its last day to another movie.
+
+    The showtime rows (and any seats already booked on them) stay; only the movie changes, so the
+    time slot stays taken and seed_showtimes() doesn't recreate the showing on the next start.
+    Safe to run on every start: once moved, there's nothing left to move.
+    """
+    moved = 0
+    for title, (days, replacement) in LIMITED_RUNS.items():
+        movie = conn.execute("SELECT id FROM movies WHERE title = ?", (title,)).fetchone()
+        other = conn.execute("SELECT id FROM movies WHERE title = ?", (replacement,)).fetchone()
+        if movie is None or other is None:
+            continue
+        last_day = (date.today() + timedelta(days=days - 1)).isoformat()
+        moved += conn.execute(
+            "UPDATE shows SET movie_id = ? WHERE movie_id = ? AND show_date > ?",
+            (other["id"], movie["id"], last_day),
+        ).rowcount
+    return moved
+
+
 def main():
     with db_transaction() as conn:
         movies_added = seed_movies(conn)
         shows_created, seats_booked = seed_showtimes(conn)
+        limited = apply_limited_runs(conn)
     print(f"Database: {config.DB_PATH}")
     print(f"Movies added: {movies_added}")
     print(f"Showtimes added: {shows_created} ({seats_booked} seats pre-booked)")
+    if limited:
+        print(f"Limited-run showtimes reassigned: {limited}")
 
 
 if __name__ == "__main__":
