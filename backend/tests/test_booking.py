@@ -295,7 +295,7 @@ class CheckoutTests(ApiTestCase):
         self.assertTrue(data["paymentProcessing"])
         self.assertEqual(data["subtotal"], 32.0)
         self.assertEqual(data["tax"], 2.24)
-        self.assertEqual(data["total"], 34.24)
+        self.assertEqual(data["total"], 35.74)
         self.assertEqual(data["savedCards"], [])
 
     def pay_ready(self, client):
@@ -314,7 +314,7 @@ class CheckoutTests(ApiTestCase):
         paid = client.post("/api/booking/pay", json={"card": self.GOOD_CARD})
         self.assertEqual(paid.status_code, 200, paid.get_json())
         order = paid.get_json()["order"]
-        self.assertEqual(order["total"], 34.24)
+        self.assertEqual(order["total"], 35.74)
         self.assertEqual(len(order["seats"]), 3)
 
         counts = self.seats_of(self.client(), self.show["showId"])["counts"]
@@ -329,7 +329,7 @@ class CheckoutTests(ApiTestCase):
         booking_id = int(order["orderNumber"].replace("CES-", ""))
         again = client.get(f"/api/booking/confirmation/{booking_id}")
         self.assertEqual(again.status_code, 200)
-        self.assertEqual(again.get_json()["order"]["total"], 34.24)
+        self.assertEqual(again.get_json()["order"]["total"], 35.74)
         # the booking in progress is finished: paying again has nothing to pay for
         self.assertEqual(client.post("/api/booking/pay", json={"card": self.GOOD_CARD}).status_code, 409)
 

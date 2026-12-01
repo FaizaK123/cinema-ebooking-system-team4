@@ -114,6 +114,7 @@ class EmailService:
             f"Tickets:\n{ticket_lines}\n\n"
             f"Subtotal: ${order['subtotal']:.2f}\n"
             f"Tax:      ${order['tax']:.2f}\n"
+            f"Booking fee: ${order.get('bookingFee', 0):.2f}\n"
             f"Total:    ${order['total']:.2f}\n"
             f"Paid with: {order['paymentMethod']}\n\n"
             "Please show this email at the theater. Enjoy the movie!\n"
