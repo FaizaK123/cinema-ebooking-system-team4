@@ -263,6 +263,56 @@ class FavoriteRepository:
         )
 
 
+class RecommendationRepository:
+    """Saved recommendations (the `recommendations` table) and the aggregate counts they are based on."""
+
+    @staticmethod
+    def popularity(conn):
+        """{movie_id: (favorites_count, tickets_sold)} across all customers. Totals only, no per-user rows."""
+        counts = {}
+        for row in conn.execute(
+            "SELECT favorite_movie_id AS movie_id, COUNT(*) AS n FROM preferences "
+            "WHERE favorite_movie_id IS NOT NULL GROUP BY favorite_movie_id"
+        ):
+            counts[row["movie_id"]] = [row["n"], 0]
+        for row in conn.execute(
+            "SELECT sh.movie_id, COUNT(*) AS n FROM tickets t "
+            "JOIN bookings b ON b.booking_id = t.booking_id "
+            "JOIN show_seats ss ON ss.show_seat_id = t.show_seat_id "
+            "JOIN shows sh ON sh.show_id = ss.show_id "
+            "WHERE b.status = 'CONFIRMED' GROUP BY sh.movie_id"
+        ):
+            counts.setdefault(row["movie_id"], [0, 0])[1] = row["n"]
+        return {movie_id: tuple(pair) for movie_id, pair in counts.items()}
+
+    @staticmethod
+    def list_saved(conn, customer_id):
+        """The customer's saved recommendations, best first, joined with the movie rows."""
+        return conn.execute(
+            "SELECT m.*, r.rec_score, r.reason FROM recommendations r JOIN movies m ON m.id = r.movie_id "
+            "WHERE r.customer_id = ? ORDER BY r.rec_score DESC, r.recommendation_id",
+            (customer_id,),
+        ).fetchall()
+
+    @staticmethod
+    def replace(conn, customer_id, recommendations):
+        conn.execute("DELETE FROM recommendations WHERE customer_id = ?", (customer_id,))
+        conn.executemany(
+            "INSERT INTO recommendations (customer_id, movie_id, rec_score, reason) VALUES (?, ?, ?, ?)",
+            [(customer_id, rec.movie_id, rec.score, rec.reason) for rec in recommendations],
+        )
+
+    @staticmethod
+    def clear(conn, customer_id):
+        """Forget a customer's saved recommendations (their taste changed), so new ones are made next time."""
+        conn.execute("DELETE FROM recommendations WHERE customer_id = ?", (customer_id,))
+
+    @staticmethod
+    def clear_all(conn):
+        """Forget everyone's saved recommendations (the catalog changed)."""
+        conn.execute("DELETE FROM recommendations")
+
+
 class MovieRepository:
     """A movie's `genre` column holds one or more genres separated by commas ("Action, Sci-Fi")."""
 
@@ -614,6 +664,24 @@ class OrderRepository:
             "INSERT INTO payments (booking_id, amount, status, paid_at, provider_reference) VALUES (?, ?, ?, ?, ?)",
             (booking_id, amount, status, paid_at, provider_reference),
         )
+
+    @staticmethod
+    def booking_for_seats(conn, customer_id, show_id, seat_ids):
+        """The id of this customer's confirmed booking that holds every one of these seats, or None.
+
+        Lets a repeated Pay request (double click, network retry) find the order it already created.
+        """
+        rows = conn.execute(
+            "SELECT DISTINCT b.booking_id FROM tickets t JOIN bookings b ON b.booking_id = t.booking_id "
+            "JOIN show_seats ss ON ss.show_seat_id = t.show_seat_id "
+            f"WHERE b.customer_id = ? AND b.status = 'CONFIRMED' AND ss.show_id = ? AND ss.seat_id IN ({_placeholders(seat_ids)})",
+            (customer_id, show_id, *seat_ids),
+        ).fetchall()
+        if len(rows) != 1:
+            return None
+        booking_id = rows[0]["booking_id"]
+        count = conn.execute("SELECT COUNT(*) FROM tickets WHERE booking_id = ?", (booking_id,)).fetchone()[0]
+        return booking_id if count == len(seat_ids) else None
 
     @staticmethod
     def find_for_customer(conn, booking_id, customer_id):

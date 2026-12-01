@@ -65,6 +65,15 @@ def ensure_showrooms(connection):
         )
 
 
+def fix_relative_poster_paths(connection):
+    """Older databases stored posters as 'images/x.jpg', which breaks on pages under /pages/...; make them '/images/x.jpg'."""
+    fixed = connection.execute(
+        "UPDATE movies SET poster = '/' || poster WHERE poster LIKE 'images/%'"
+    ).rowcount
+    if fixed:
+        print(f'Fixed {fixed} poster path(s)')
+
+
 def ensure_admin_account(connection):
     """Create the default admin (from config / .env) if there is no admin yet."""
     if connection.execute("SELECT 1 FROM users WHERE role = 'ADMIN'").fetchone():
@@ -87,6 +96,7 @@ def main():
             [('ADULT', 12.00), ('CHILD', 8.00), ('SENIOR', 9.00)],
         )
         ensure_showrooms(connection)
+        fix_relative_poster_paths(connection)
         ensure_admin_account(connection)
         tables = connection.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
