@@ -190,7 +190,10 @@ async function setupCheckout() {
         return seat.label;
     }).join(", "));
     setText("order-count", order.ticketCount);
-    setText("order-total", money(order.totalBeforeTax));
+    setText("order-subtotal", money(order.subtotal));
+    setText("order-tax", money(order.tax));
+    setText("order-fee", money(order.bookingFee));
+    setText("order-total", money(order.total));
 
     renderTickets(order.tickets, "order-tickets");
 
@@ -260,6 +263,7 @@ async function setupPayment() {
     setText("payment-email", page.email);
     setText("payment-subtotal", money(page.subtotal));
     setText("payment-tax", money(page.tax));
+    setText("payment-fee", money(page.bookingFee));
     setText("payment-total", money(page.total));
     setText("payment-hold", page.holdMinutes);
 
@@ -356,6 +360,9 @@ async function setupConfirmation() {
     setText("confirm-time", order.show.timeLabel);
     setText("confirm-showroom", order.show.showroom);
     setText("confirm-seats", order.seats.join(", "));
+    setText("confirm-subtotal", money(order.subtotal));
+    setText("confirm-tax", money(order.tax));
+    setText("confirm-fee", money(order.bookingFee));
     setText("confirm-total", money(order.total));
     setText("confirm-payment-reference", order.paymentReference || "Unavailable");
     renderConfirmationTickets(order.ticketDetails);

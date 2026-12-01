@@ -399,6 +399,10 @@ def get_order_summary(user):
         summary = _selection_summary(conn, draft)
     return ServiceResult({
         **summary,
+        "subtotal": summary["totalBeforeTax"],
+        "tax": _totals(summary["totalBeforeTax"])[1],
+        "bookingFee": _money(config.BOOKING_FEE_CENTS),
+        "total": _totals(summary["totalBeforeTax"])[2],
         "accountEmail": user.email,
         "email": draft["email"] or user.email,
         "emailConfirmed": bool(draft["email"]),
@@ -433,7 +437,7 @@ def _totals(subtotal):
     """(subtotal, tax, total) in dollars, computed from whole cents so the numbers always add up."""
     subtotal_cents = round(subtotal * 100)
     tax_cents = round(subtotal_cents * config.TAX_RATE)
-    return _money(subtotal_cents), _money(tax_cents), _money(subtotal_cents + tax_cents)
+    return _money(subtotal_cents), _money(tax_cents), _money(subtotal_cents + tax_cents + config.BOOKING_FEE_CENTS)
 
 
 def get_payment_page(user):
@@ -453,6 +457,7 @@ def get_payment_page(user):
         "savedCards": cards,
         "subtotal": subtotal,
         "tax": tax,
+        "bookingFee": _money(config.BOOKING_FEE_CENTS),
         "taxRate": config.TAX_RATE,
         "total": total,
         "holdMinutes": config.SEAT_HOLD_MINUTES,
@@ -462,7 +467,7 @@ def get_payment_page(user):
 
 # ---------------------------------------------------------------- Final order confirmation (paying is done by CheckoutFacade)
 
-def _order_payload(order_number, summary, subtotal, tax, total, payment_method):
+def _order_payload(order_number, summary, subtotal, tax, total, payment_method, payment_reference=None):
     return {
         "orderNumber": order_number,
         "movie": summary["movie"],
@@ -472,6 +477,8 @@ def _order_payload(order_number, summary, subtotal, tax, total, payment_method):
         "subtotal": subtotal,
         "tax": tax,
         "total": total,
+        "bookingFee": round(total - subtotal - tax, 2),
+        "paymentReference": payment_reference,
         "paymentMethod": payment_method,
     }
 
@@ -598,12 +605,7 @@ def pay(user, data):
                       "Your card was not charged and no seats were booked. Please try again.", 503)
 
     booking_session.clear_booking()
-    booking_session.remember_order(booking_id)
-    order = _order_payload(f"CES-{booking_id:06d}", summary, subtotal, tax, total, method)
-    receipt = get_confirmation(user, booking_id)
-    if receipt.status == 200:
-        order["ticketNumbers"] = receipt.data["order"]["ticketNumbers"]
-    order["paymentReference"] = charge.reference
+    order = _order_payload(f"CES-{booking_id:06d}", summary, subtotal, tax, total, method, charge.reference)
     emailed = EmailService.send_order_confirmation(user.first_name, draft["email"], order)
     return ServiceResult({
         "message": "Payment successful. Your booking is confirmed!",
@@ -641,7 +643,8 @@ def get_confirmation(user, booking_id):
     total = found["booking"]["total_amount"]
     subtotal = round(sum(t["lineTotal"] for t in tickets), 2)
     payment = found["payment"]
-    order = _order_payload(f"CES-{booking_id:06d}", summary, subtotal, round(total - subtotal, 2), total, None)
+    order = _order_payload(f"CES-{booking_id:06d}", summary, subtotal, min(_totals(subtotal)[1], round(total - subtotal, 2)), total, None,
+                           payment["provider_reference"] if payment else None)
     order["status"] = found["booking"]["status"]
     order["bookingDate"] = found["booking"]["booking_date"]
     order["ticketNumbers"] = [f"TKT-{row['ticket_id']:06d}" for row in rows]
