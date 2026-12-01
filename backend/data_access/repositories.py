@@ -644,6 +644,14 @@ class OrderRepository:
     """Bookings, their tickets and their payments (the final order)."""
 
     @staticmethod
+    def list_for_customer(conn, customer_id):
+        """Newest orders first; never expose another customer's bookings."""
+        return conn.execute(
+            "SELECT booking_id FROM bookings WHERE customer_id = ? "
+            "ORDER BY booking_date DESC, booking_id DESC", (customer_id,)
+        ).fetchall()
+
+    @staticmethod
     def create_booking(conn, customer_id, total_amount, status="CONFIRMED"):
         cursor = conn.execute(
             "INSERT INTO bookings (customer_id, status, total_amount) VALUES (?, ?, ?)",
@@ -666,6 +674,24 @@ class OrderRepository:
         )
 
     @staticmethod
+    def booking_for_seats(conn, customer_id, show_id, seat_ids):
+        """The id of this customer's confirmed booking that holds every one of these seats, or None.
+
+        Lets a repeated Pay request (double click, network retry) find the order it already created.
+        """
+        rows = conn.execute(
+            "SELECT DISTINCT b.booking_id FROM tickets t JOIN bookings b ON b.booking_id = t.booking_id "
+            "JOIN show_seats ss ON ss.show_seat_id = t.show_seat_id "
+            f"WHERE b.customer_id = ? AND b.status = 'CONFIRMED' AND ss.show_id = ? AND ss.seat_id IN ({_placeholders(seat_ids)})",
+            (customer_id, show_id, *seat_ids),
+        ).fetchall()
+        if len(rows) != 1:
+            return None
+        booking_id = rows[0]["booking_id"]
+        count = conn.execute("SELECT COUNT(*) FROM tickets WHERE booking_id = ?", (booking_id,)).fetchone()[0]
+        return booking_id if count == len(seat_ids) else None
+
+    @staticmethod
     def find_for_customer(conn, booking_id, customer_id):
         """The order with its show, movie, seats and payment, or None if it isn't this customer's."""
         booking = conn.execute(
@@ -676,7 +702,7 @@ class OrderRepository:
         if booking is None:
             return None
         tickets = conn.execute(
-            "SELECT t.price_paid, tt.category, se.row_label, se.seat_number, ss.show_id "
+            "SELECT t.ticket_id, t.price_paid, tt.category, se.row_label, se.seat_number, ss.show_id "
             "FROM tickets t JOIN ticket_types tt ON tt.ticket_type_id = t.ticket_type_id "
             "JOIN show_seats ss ON ss.show_seat_id = t.show_seat_id JOIN seats se ON se.seat_id = ss.seat_id "
             "WHERE t.booking_id = ? ORDER BY se.row_label, se.seat_number",

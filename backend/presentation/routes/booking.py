@@ -2,6 +2,7 @@
 from flask import Blueprint, request
 
 from backend.application.services import booking as booking_service
+from backend.application.services.checkout_facade import CheckoutFacade
 from backend.infrastructure.security import current_user, login_required
 from backend.presentation.presenters import service_response
 
@@ -73,10 +74,16 @@ def payment_page():
 @booking_bp.post("/api/booking/pay")
 @login_required(role="CUSTOMER")
 def pay():
-    return service_response(booking_service.pay(current_user(), _json_body()))
+    return service_response(CheckoutFacade().checkout(current_user(), _json_body()))
 
 
 @booking_bp.get("/api/booking/confirmation/<int:booking_id>")
 @login_required(role="CUSTOMER")
 def confirmation(booking_id):
     return service_response(booking_service.get_confirmation(current_user(), booking_id))
+
+
+@booking_bp.get("/api/booking/history")
+@login_required(role="CUSTOMER")
+def order_history():
+    return service_response(booking_service.get_order_history(current_user()))
