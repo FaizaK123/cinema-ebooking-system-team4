@@ -329,7 +329,16 @@ class CheckoutTests(ApiTestCase):
         booking_id = int(order["orderNumber"].replace("CES-", ""))
         again = client.get(f"/api/booking/confirmation/{booking_id}")
         self.assertEqual(again.status_code, 200)
-        self.assertEqual(again.get_json()["order"]["total"], 34.24)
+        confirmed = again.get_json()["order"]
+        self.assertEqual(confirmed["total"], 34.24)
+        self.assertEqual(len(confirmed["ticketDetails"]), 3)
+        self.assertEqual(
+            {ticket["seat"] for ticket in confirmed["ticketDetails"]},
+            set(confirmed["seats"]),
+        )
+        self.assertEqual(len({ticket["ticketNumber"] for ticket in confirmed["ticketDetails"]}), 3)
+        self.assertRegex(confirmed["paymentReference"], r"^MOCK-[A-F0-9]{16}$")
+        self.assertEqual(confirmed["paymentReference"], order["paymentReference"])
         # the booking in progress is finished: paying again has nothing to pay for
         self.assertEqual(client.post("/api/booking/pay", json={"card": self.GOOD_CARD}).status_code, 409)
 

@@ -44,7 +44,7 @@ function setupBooking() {
                 alert("Enter valid ticket quantities.");
                 return;
             }
-            tickets[type] = Number(input.value);
+            tickets[type.toLowerCase()] = Number(input.value);
         }
 
         const count = Object.values(tickets).reduce(function (a, b) {
@@ -136,6 +136,28 @@ function renderTickets(tickets, containerId) {
         price.textContent = "$" + money(ticket.lineTotal);
 
         row.append(label, price);
+        container.appendChild(row);
+    });
+}
+
+function renderConfirmationTickets(tickets) {
+    const container = document.getElementById("confirm-tickets");
+    container.replaceChildren();
+
+    tickets.forEach(function (ticket) {
+        const row = document.createElement("div");
+        row.className = "confirmation-ticket-row";
+
+        const number = document.createElement("strong");
+        number.textContent = ticket.ticketNumber;
+
+        const seat = document.createElement("span");
+        seat.textContent = "Seat " + ticket.seat;
+
+        const type = document.createElement("span");
+        type.textContent = ticket.type;
+
+        row.append(number, seat, type);
         container.appendChild(row);
     });
 }
@@ -328,10 +350,9 @@ async function setupConfirmation() {
     setText("confirm-time", order.show.timeLabel);
     setText("confirm-showroom", order.show.showroom);
     setText("confirm-seats", order.seats.join(", "));
-    setText("confirm-subtotal", money(order.subtotal));
-    setText("confirm-tax", money(order.tax));
     setText("confirm-total", money(order.total));
-    renderTickets(order.tickets, "confirm-tickets");
+    setText("confirm-payment-reference", order.paymentReference || "Unavailable");
+    renderConfirmationTickets(order.ticketDetails);
 }
 
 document.addEventListener("DOMContentLoaded", function () {
