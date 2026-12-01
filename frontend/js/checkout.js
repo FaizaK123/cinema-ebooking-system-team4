@@ -20,6 +20,12 @@ function restartBooking(message) {
     location.replace("/pages/public/Home_Page.html");
 }
 
+/* The specific field messages from a 400 response, or its general error message. */
+function errorDetails(data) {
+    const details = Object.values(data.errors || {}).join(" ");
+    return details || data.error;
+}
+
 function setText(id, value) {
     const element = document.getElementById(id);
     if (element) element.textContent = value;
@@ -44,7 +50,7 @@ function setupBooking() {
                 alert("Enter valid ticket quantities.");
                 return;
             }
-            tickets[type] = Number(input.value);
+            tickets[type.toLowerCase()] = Number(input.value);  // the API expects "adult", "child", "senior"
         }
 
         const count = Object.values(tickets).reduce(function (a, b) {
@@ -79,7 +85,7 @@ function setupBooking() {
         });
         if (!started.ok) {
             button.disabled = false;
-            CES.toast(started.data.error, "error");
+            CES.toast(errorDetails(started.data), "error");
             return;
         }
 
@@ -88,7 +94,7 @@ function setupBooking() {
         });
         if (!reserved.ok) {
             button.disabled = false;
-            CES.toast(reserved.data.error, "error");
+            CES.toast(errorDetails(reserved.data), "error");
             if (reserved.status === 409) {
                 setTimeout(function () { location.reload(); }, 1800);
             }
@@ -136,6 +142,28 @@ function renderTickets(tickets, containerId) {
         price.textContent = "$" + money(ticket.lineTotal);
 
         row.append(label, price);
+        container.appendChild(row);
+    });
+}
+
+function renderConfirmationTickets(tickets) {
+    const container = document.getElementById("confirm-tickets");
+    container.replaceChildren();
+
+    tickets.forEach(function (ticket) {
+        const row = document.createElement("div");
+        row.className = "confirmation-ticket-row";
+
+        const number = document.createElement("strong");
+        number.textContent = ticket.ticketNumber;
+
+        const seat = document.createElement("span");
+        seat.textContent = "Seat " + ticket.seat;
+
+        const type = document.createElement("span");
+        type.textContent = ticket.type;
+
+        row.append(number, seat, type);
         container.appendChild(row);
     });
 }
@@ -335,9 +363,9 @@ async function setupConfirmation() {
     setText("confirm-subtotal", money(order.subtotal));
     setText("confirm-tax", money(order.tax));
     setText("confirm-fee", money(order.bookingFee));
-    setText("confirm-reference", order.paymentReference || "Unavailable");
     setText("confirm-total", money(order.total));
-    renderTickets(order.tickets, "confirm-tickets");
+    setText("confirm-payment-reference", order.paymentReference || "Unavailable");
+    renderConfirmationTickets(order.ticketDetails);
 }
 
 document.addEventListener("DOMContentLoaded", function () {

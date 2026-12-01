@@ -32,6 +32,16 @@ def clear_booking():
     session.pop("booking", None)
 
 
+def remember_order(booking_id):
+    """The order this session just paid for, so a repeated Pay request returns it instead of charging again."""
+    session["last_order"] = booking_id
+
+
+def last_order():
+    booking_id = session.get("last_order")
+    return booking_id if isinstance(booking_id, int) else None
+
+
 def preserved_values():
     """The booking-related session values that must survive a login."""
     return {key: session[key] for key in ("hold_token", "booking") if key in session}
