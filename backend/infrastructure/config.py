@@ -75,6 +75,7 @@ SEAT_SWEEP_SECONDS = 30
 
 # Sales tax added to the ticket subtotal at payment.
 TAX_RATE = 0.07
+BOOKING_FEE_CENTS = 150
 
 # Recommendation Service (AI only). With OPENAI_API_KEY set, OpenAI picks the movies; with
 # ANTHROPIC_API_KEY set instead, Claude does. With neither, recommendations are unavailable.

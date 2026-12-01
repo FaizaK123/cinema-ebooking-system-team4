@@ -299,7 +299,7 @@ class CheckoutTests(ApiTestCase):
         self.assertTrue(data["paymentProcessing"])
         self.assertEqual(data["subtotal"], 32.0)
         self.assertEqual(data["tax"], 2.24)
-        self.assertEqual(data["total"], 34.24)
+        self.assertEqual(data["total"], 35.74)
         self.assertEqual(data["savedCards"], [])
 
     def pay_ready(self, client):
@@ -318,7 +318,7 @@ class CheckoutTests(ApiTestCase):
         paid = client.post("/api/booking/pay", json={"card": self.GOOD_CARD})
         self.assertEqual(paid.status_code, 200, paid.get_json())
         order = paid.get_json()["order"]
-        self.assertEqual(order["total"], 34.24)
+        self.assertEqual(order["total"], 35.74)
         self.assertEqual(len(order["seats"]), 3)
 
         counts = self.seats_of(self.client(), self.show["showId"])["counts"]
@@ -334,7 +334,7 @@ class CheckoutTests(ApiTestCase):
         again = client.get(f"/api/booking/confirmation/{booking_id}")
         self.assertEqual(again.status_code, 200)
         confirmed = again.get_json()["order"]
-        self.assertEqual(confirmed["total"], 34.24)
+        self.assertEqual(confirmed["total"], 35.74)
         self.assertEqual(len(confirmed["ticketDetails"]), 3)
         self.assertEqual(
             {ticket["seat"] for ticket in confirmed["ticketDetails"]},
@@ -409,7 +409,7 @@ class CheckoutTests(ApiTestCase):
 
         self.assertEqual(paid.status_code, 200, paid.get_json())
         gateway.assert_called_once()
-        self.assertEqual(gateway.call_args.args[0], 3424)  # $34.24 in cents
+        self.assertEqual(gateway.call_args.args[0], 3574)  # $35.74 in cents
         mailer.assert_called_once()
         self.assertTrue(paid.get_json()["emailSent"])
         with db_transaction() as conn:
