@@ -56,6 +56,7 @@ PROTECTED_PAGES = {
     "/pages/profile/profile_page.html": "CUSTOMER",
     "/pages/profile/address_info_page.html": "CUSTOMER",
     "/pages/profile/payment_info_page.html": "CUSTOMER",
+    "/pages/profile/order_history_page.html": "CUSTOMER",
     "/pages/admin/admin_page.html": "ADMIN",
     "/pages/admin/manage_movies.html": "ADMIN",
     "/pages/admin/manage_showtimes.html": "ADMIN",

@@ -80,3 +80,9 @@ def pay():
 @login_required(role="CUSTOMER")
 def confirmation(booking_id):
     return service_response(booking_service.get_confirmation(current_user(), booking_id))
+
+
+@booking_bp.get("/api/booking/history")
+@login_required(role="CUSTOMER")
+def order_history():
+    return service_response(booking_service.get_order_history(current_user()))

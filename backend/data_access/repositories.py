@@ -644,6 +644,14 @@ class OrderRepository:
     """Bookings, their tickets and their payments (the final order)."""
 
     @staticmethod
+    def list_for_customer(conn, customer_id):
+        """Newest orders first; never expose another customer's bookings."""
+        return conn.execute(
+            "SELECT booking_id FROM bookings WHERE customer_id = ? "
+            "ORDER BY booking_date DESC, booking_id DESC", (customer_id,)
+        ).fetchall()
+
+    @staticmethod
     def create_booking(conn, customer_id, total_amount, status="CONFIRMED"):
         cursor = conn.execute(
             "INSERT INTO bookings (customer_id, status, total_amount) VALUES (?, ?, ?)",
@@ -676,7 +684,7 @@ class OrderRepository:
         if booking is None:
             return None
         tickets = conn.execute(
-            "SELECT t.price_paid, tt.category, se.row_label, se.seat_number, ss.show_id "
+            "SELECT t.ticket_id, t.price_paid, tt.category, se.row_label, se.seat_number, ss.show_id "
             "FROM tickets t JOIN ticket_types tt ON tt.ticket_type_id = t.ticket_type_id "
             "JOIN show_seats ss ON ss.show_seat_id = t.show_seat_id JOIN seats se ON se.seat_id = ss.seat_id "
             "WHERE t.booking_id = ? ORDER BY se.row_label, se.seat_number",
