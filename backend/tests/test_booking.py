@@ -339,8 +339,11 @@ class CheckoutTests(ApiTestCase):
         self.assertEqual(len({ticket["ticketNumber"] for ticket in confirmed["ticketDetails"]}), 3)
         self.assertRegex(confirmed["paymentReference"], r"^MOCK-[A-F0-9]{16}$")
         self.assertEqual(confirmed["paymentReference"], order["paymentReference"])
-        # the booking in progress is finished: paying again has nothing to pay for
-        self.assertEqual(client.post("/api/booking/pay", json={"card": self.GOOD_CARD}).status_code, 409)
+        # the booking in progress is finished: paying again returns the same order and charges nothing
+        repeat = client.post("/api/booking/pay", json={"card": self.GOOD_CARD})
+        self.assertEqual(repeat.status_code, 200, repeat.get_json())
+        self.assertTrue(repeat.get_json()["alreadyPaid"])
+        self.assertEqual(repeat.get_json()["order"]["orderNumber"], order["orderNumber"])
 
     def test_declined_card_keeps_the_seats_held(self):
         client = self.client()

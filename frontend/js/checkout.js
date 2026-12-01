@@ -20,6 +20,12 @@ function restartBooking(message) {
     location.replace("/pages/public/Home_Page.html");
 }
 
+/* The specific field messages from a 400 response, or its general error message. */
+function errorDetails(data) {
+    const details = Object.values(data.errors || {}).join(" ");
+    return details || data.error;
+}
+
 function setText(id, value) {
     const element = document.getElementById(id);
     if (element) element.textContent = value;
@@ -44,7 +50,7 @@ function setupBooking() {
                 alert("Enter valid ticket quantities.");
                 return;
             }
-            tickets[type.toLowerCase()] = Number(input.value);
+            tickets[type.toLowerCase()] = Number(input.value);  // the API expects "adult", "child", "senior"
         }
 
         const count = Object.values(tickets).reduce(function (a, b) {
@@ -79,7 +85,7 @@ function setupBooking() {
         });
         if (!started.ok) {
             button.disabled = false;
-            CES.toast(started.data.error, "error");
+            CES.toast(errorDetails(started.data), "error");
             return;
         }
 
@@ -88,7 +94,7 @@ function setupBooking() {
         });
         if (!reserved.ok) {
             button.disabled = false;
-            CES.toast(reserved.data.error, "error");
+            CES.toast(errorDetails(reserved.data), "error");
             if (reserved.status === 409) {
                 setTimeout(function () { location.reload(); }, 1800);
             }
