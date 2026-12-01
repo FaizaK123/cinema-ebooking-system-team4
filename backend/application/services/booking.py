@@ -23,14 +23,10 @@ from backend.data_access.repositories import (
     TicketTypeRepository,
 )
 from backend.infrastructure import booking_session, config
-from backend.infrastructure.email_service import EmailService
-from backend.infrastructure.payment_gateway import PaymentGateway
-from backend.infrastructure.security import encrypt_card_number
 from backend.infrastructure.timeutil import local_now, utc_iso_in, utc_now_iso
 from backend.infrastructure.validators import (
     TICKET_CATEGORIES,
     whole_number,
-    validate_card,
     validate_email,
     validate_ticket_counts,
 )
@@ -464,30 +460,7 @@ def get_payment_page(user):
     })
 
 
-# ---------------------------------------------------------------- Payment and final order confirmation
-
-def _pick_payment_method(conn, user, data):
-    """Returns (last_four, label, card_to_save, errors) for the card the customer chose to pay with."""
-    card_id = whole_number(data.get("cardId")) if data.get("cardId") not in (None, "") else None
-    if card_id is not None:
-        saved = next((card for card in CardRepository.list(conn, user.id) if card["id"] == card_id), None)
-        if saved is None:
-            return None, None, None, {"cardId": "That saved card wasn't found."}
-        if (saved["expYear"], saved["expMonth"]) < (local_now().year, local_now().month):
-            return None, None, None, {"cardId": "That saved card has expired."}
-        return saved["lastFour"], f"{saved['brand']} ending in {saved['lastFour']}", None, {}
-
-    card, errors = validate_card(data.get("card"))
-    if errors:
-        return None, None, None, {f"card.{field}": message for field, message in errors.items()}
-    return card["number"][-4:], f"{card['brand']} ending in {card['number'][-4:]}", card, {}
-
-
-def _tickets_for_seats(summary, ticket_types):
-    """Pairs each seat (in seat order) with a ticket category: adults first, then children, then seniors."""
-    categories = [t["type"] for t in summary["tickets"] for _ in range(t["quantity"])]
-    return list(zip(summary["seats"], categories))
-
+# ---------------------------------------------------------------- Final order confirmation (paying is done by CheckoutFacade)
 
 def _order_payload(order_number, summary, subtotal, tax, total, payment_method):
     return {
