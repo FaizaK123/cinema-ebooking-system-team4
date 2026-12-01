@@ -1,7 +1,11 @@
 """Test cases: the booking flow (tickets, seat map, seat selection, checkout, payment) and seat holds."""
 from datetime import date
+from unittest import mock
 
+from backend.application.services import booking as booking_service
 from backend.data_access.db import db_transaction
+from backend.infrastructure.email_service import EmailService
+from backend.infrastructure.payment_gateway import PaymentGateway
 from backend.tests.helpers import ApiTestCase, make_customer
 
 ADULT_2 = {"adult": 2, "child": 0, "senior": 0}
@@ -356,7 +360,6 @@ class CheckoutTests(ApiTestCase):
         self.assertEqual(response.status_code, 409)
 
     def test_expired_holds_are_released_automatically(self):
-        from backend.application.services import booking as booking_service
         client = self.client()
         self.reserve(client)
         with db_transaction() as conn:
@@ -365,6 +368,51 @@ class CheckoutTests(ApiTestCase):
         with db_transaction() as conn:
             left = conn.execute("SELECT COUNT(*) FROM show_seats WHERE status = 'HELD'").fetchone()[0]
         self.assertEqual(left, 0)
+
+    def count_rows(self, table):
+        with db_transaction() as conn:
+            return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+    def test_declined_payment_rolls_everything_back(self):
+        client = self.client()
+        self.pay_ready(client)
+        bookings, tickets, payments = (self.count_rows(t) for t in ("bookings", "tickets", "payments"))
+
+        declined = client.post("/api/booking/pay", json={"card": {**self.GOOD_CARD, "number": "4000000000000002"}})
+        self.assertEqual(declined.status_code, 402)
+        self.assertTrue(declined.get_json()["paymentFailed"])
+
+        # nothing was saved, and the seats are held for this visitor again (not BOOKED)
+        self.assertEqual((self.count_rows("bookings"), self.count_rows("tickets"), self.count_rows("payments")),
+                         (bookings, tickets, payments))
+        self.assertEqual(self.seats_of(client, self.show["showId"])["counts"]["SELECTED"], 3)
+
+    def test_facade_coordinates_gateway_and_mailer(self):
+        client = self.client()
+        self.pay_ready(client)
+        charge = mock.Mock(approved=True, reference="TEST-REF")
+        with mock.patch.object(PaymentGateway, "charge", return_value=charge) as gateway, \
+                mock.patch.object(EmailService, "send_order_confirmation", return_value=True) as mailer:
+            paid = client.post("/api/booking/pay", json={"card": self.GOOD_CARD})
+
+        self.assertEqual(paid.status_code, 200, paid.get_json())
+        gateway.assert_called_once()
+        self.assertEqual(gateway.call_args.args[0], 3424)  # $34.24 in cents
+        mailer.assert_called_once()
+        self.assertTrue(paid.get_json()["emailSent"])
+        with db_transaction() as conn:
+            reference = conn.execute("SELECT provider_reference FROM payments ORDER BY payment_id DESC").fetchone()[0]
+        self.assertEqual(reference, "TEST-REF")
+
+    def test_email_failure_does_not_undo_a_paid_booking(self):
+        client = self.client()
+        self.pay_ready(client)
+        with mock.patch.object(EmailService, "send_order_confirmation", side_effect=RuntimeError("smtp down")):
+            paid = client.post("/api/booking/pay", json={"card": self.GOOD_CARD})
+        self.assertEqual(paid.status_code, 200, paid.get_json())
+        self.assertFalse(paid.get_json()["emailSent"])
+        booking_id = int(paid.get_json()["order"]["orderNumber"].replace("CES-", ""))
+        self.assertEqual(client.get(f"/api/booking/confirmation/{booking_id}").status_code, 200)
 
     def test_checkout_without_seats(self):
         client = self.client()
