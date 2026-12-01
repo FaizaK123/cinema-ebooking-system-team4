@@ -16,15 +16,20 @@ from backend.data_access.db import db_transaction, get_db_connection
 from backend.data_access.repositories import (
     CardRepository,
     MovieRepository,
+    OrderRepository,
     SeatRepository,
     ShowRepository,
     TicketTypeRepository,
 )
 from backend.infrastructure import booking_session, config
+from backend.infrastructure.email_service import EmailService
+from backend.infrastructure.payment_gateway import PaymentGateway
+from backend.infrastructure.security import encrypt_card_number
 from backend.infrastructure.timeutil import local_now, utc_iso_in, utc_now_iso
 from backend.infrastructure.validators import (
     TICKET_CATEGORIES,
     whole_number,
+    validate_card,
     validate_email,
     validate_ticket_counts,
 )
@@ -419,8 +424,15 @@ def confirm_email(user, data):
     })
 
 
+def _totals(subtotal):
+    """(subtotal, tax, total) in dollars, computed from whole cents so the numbers always add up."""
+    subtotal_cents = round(subtotal * 100)
+    tax_cents = round(subtotal_cents * config.TAX_RATE)
+    return _money(subtotal_cents), _money(tax_cents), _money(subtotal_cents + tax_cents)
+
+
 def get_payment_page(user):
-    """Data for the payment page. It's a mockup this sprint: it shows the order but takes no payment."""
+    """Data for the payment page: the order with tax, the saved cards and the hold time left."""
     with db_transaction() as conn:
         draft, problem = _checkout_draft(conn)
         if problem:
@@ -429,10 +441,155 @@ def get_payment_page(user):
             return _error("Please confirm the email address for your order first.", 409, needsEmail=True)
         summary = _selection_summary(conn, draft)
         cards = CardRepository.list(conn, user.id)
+    subtotal, tax, total = _totals(summary["totalBeforeTax"])
     return ServiceResult({
         "order": summary,
         "email": draft["email"],
         "savedCards": cards,
-        "paymentProcessing": False,
-        "message": "Payment processing isn't available yet. This page previews the payment step.",
+        "subtotal": subtotal,
+        "tax": tax,
+        "taxRate": config.TAX_RATE,
+        "total": total,
+        "holdMinutes": config.SEAT_HOLD_MINUTES,
+        "paymentProcessing": True,
     })
+
+
+# ---------------------------------------------------------------- Payment and final order confirmation
+
+def _pick_payment_method(conn, user, data):
+    """Returns (last_four, label, card_to_save, errors) for the card the customer chose to pay with."""
+    card_id = whole_number(data.get("cardId")) if data.get("cardId") not in (None, "") else None
+    if card_id is not None:
+        saved = next((card for card in CardRepository.list(conn, user.id) if card["id"] == card_id), None)
+        if saved is None:
+            return None, None, None, {"cardId": "That saved card wasn't found."}
+        if (saved["expYear"], saved["expMonth"]) < (local_now().year, local_now().month):
+            return None, None, None, {"cardId": "That saved card has expired."}
+        return saved["lastFour"], f"{saved['brand']} ending in {saved['lastFour']}", None, {}
+
+    card, errors = validate_card(data.get("card"))
+    if errors:
+        return None, None, None, {f"card.{field}": message for field, message in errors.items()}
+    return card["number"][-4:], f"{card['brand']} ending in {card['number'][-4:]}", card, {}
+
+
+def _tickets_for_seats(summary, ticket_types):
+    """Pairs each seat (in seat order) with a ticket category: adults first, then children, then seniors."""
+    categories = [t["type"] for t in summary["tickets"] for _ in range(t["quantity"])]
+    return list(zip(summary["seats"], categories))
+
+
+def _order_payload(order_number, summary, subtotal, tax, total, payment_method):
+    return {
+        "orderNumber": order_number,
+        "movie": summary["movie"],
+        "show": summary["show"],
+        "seats": [seat["label"] for seat in summary["seats"]],
+        "tickets": summary["tickets"],
+        "subtotal": subtotal,
+        "tax": tax,
+        "total": total,
+        "paymentMethod": payment_method,
+    }
+
+
+def pay(user, data):
+    """Charge the card, turn the held seats into BOOKED, record the order and email the confirmation.
+
+    Everything that changes the database happens in one transaction, so a failure never leaves a
+    payment without seats or seats without a payment.
+    """
+    data = data if isinstance(data, dict) else {}
+    try:
+        with db_transaction() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            draft, problem = _checkout_draft(conn)
+            if problem:
+                return problem
+            if not draft["email"]:
+                return _error("Please confirm the email address for your order first.", 409, needsEmail=True)
+
+            last_four, method, card_to_save, errors = _pick_payment_method(conn, user, data)
+            if errors:
+                return _errors_result(errors)
+
+            summary = _selection_summary(conn, draft)
+            subtotal, tax, total = _totals(summary["totalBeforeTax"])
+            charge = PaymentGateway.charge(round(total * 100), last_four)
+            if not charge.approved:
+                return _error(charge.message, 402, paymentFailed=True)  # seats stay held so they can retry
+
+            token = booking_session.hold_token()
+            now = utc_now_iso()
+            if not SeatRepository.book(conn, draft["showId"], draft["seatIds"], token, now):
+                raise _SeatsTaken()
+
+            ticket_types = TicketTypeRepository.all(conn)
+            show_seat_ids = SeatRepository.show_seat_ids(conn, draft["showId"], draft["seatIds"])
+            booking_id = OrderRepository.create_booking(conn, user.id, total)
+            for seat, category in _tickets_for_seats(summary, ticket_types):
+                OrderRepository.add_ticket(
+                    conn, booking_id, show_seat_ids[seat["seatId"]],
+                    ticket_types[category]["id"], ticket_types[category]["price"],
+                )
+            OrderRepository.add_payment(conn, booking_id, total, "PAID", now, charge.reference)
+
+            if card_to_save and data.get("saveCard") and CardRepository.count(conn, user.id) < config.MAX_PAYMENT_CARDS:
+                CardRepository.add(conn, user.id, card_to_save, encrypt_card_number(card_to_save["number"]))
+    except _SeatsTaken:
+        booking_session.clear_booking()
+        return _error("Your seat reservation expired before payment. You were not charged. Please select your seats again.",
+                      409, expired=True)
+
+    booking_session.clear_booking()
+    order = _order_payload(f"CES-{booking_id:06d}", summary, subtotal, tax, total, method)
+    emailed = EmailService.send_order_confirmation(user.first_name, draft["email"], order)
+    return ServiceResult({
+        "message": "Payment successful. Your booking is confirmed!",
+        "order": order,
+        "email": draft["email"],
+        "emailSent": bool(emailed),
+    })
+
+
+def get_confirmation(user, booking_id):
+    """The final order confirmation for one of this customer's bookings (so the page survives a refresh)."""
+    conn = get_db_connection()
+    try:
+        found = OrderRepository.find_for_customer(conn, booking_id, user.id)
+        if found is None:
+            return _error("That order wasn't found.", 404)
+        rows = found["tickets"]
+        show = ShowRepository.find(conn, rows[0]["show_id"]) if rows else None
+        movie = MovieRepository.find(conn, show["movieId"]) if show else None
+    finally:
+        conn.close()
+    if show is None:
+        return _error("That order wasn't found.", 404)
+
+    tickets = []
+    for category in TICKET_CATEGORIES:
+        paid = [row["price_paid"] for row in rows if row["category"] == category]
+        if paid:
+            tickets.append({
+                "type": category, "label": TICKET_LABELS[category], "quantity": len(paid),
+                "pricePerTicket": paid[0], "lineTotal": round(sum(paid), 2),
+            })
+    summary = {"movie": _movie_dict(movie), "show": show, "tickets": tickets,
+               "seats": [{"label": f"{row['row_label']}{row['seat_number']}"} for row in rows]}
+    total = found["booking"]["total_amount"]
+    subtotal = round(sum(t["lineTotal"] for t in tickets), 2)
+    payment = found["payment"]
+    order = _order_payload(f"CES-{booking_id:06d}", summary, subtotal, round(total - subtotal, 2), total, None)
+    order["status"] = found["booking"]["status"]
+    order["paidAt"] = payment["paid_at"] if payment else None
+    return ServiceResult({"order": order})
+
+
+# ---------------------------------------------------------------- Automatic seat unlocking
+
+def release_expired_holds():
+    """Free every seat whose hold ran out. Run on a timer by the app; returns how many seats were freed."""
+    with db_transaction() as conn:
+        return SeatRepository.release_expired(conn, utc_now_iso())

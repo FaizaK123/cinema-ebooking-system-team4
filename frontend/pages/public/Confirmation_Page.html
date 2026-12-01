@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Order Confirmation - Cinema E-Booking System</title>
+    <link rel="stylesheet" href="/css/main.css">
+    <link rel="stylesheet" href="/css/booking.css">
+    <link rel="stylesheet" href="/css/checkout.css">
+    <script src="/js/api.js" defer></script>
+    <script src="/js/checkout.js" defer></script>
+</head>
+<body>
+    <nav class="nav-bar">
+        <button class="nav-bar-home-button" onclick="window.location.href='/'">
+            CES
+        </button>
+    </nav>
+
+    <main class="booking-page-body">
+        <h1>Booking Confirmed</h1>
+        <p id="confirm-error" class="checkout-error" role="alert" hidden></p>
+
+        <section id="confirm-details" class="booking-summary-section">
+            <h2>Order <span id="confirm-number"></span></h2>
+
+            <p><strong>Movie:</strong> <span id="confirm-movie"></span></p>
+            <p><strong>Date:</strong> <span id="confirm-date"></span></p>
+            <p><strong>Showtime:</strong> <span id="confirm-time"></span></p>
+            <p><strong>Showroom:</strong> <span id="confirm-showroom"></span></p>
+            <p><strong>Seats:</strong> <span id="confirm-seats"></span></p>
+
+            <h3>Tickets</h3>
+            <div id="confirm-tickets"></div>
+
+            <hr>
+            <p>Subtotal: $<span id="confirm-subtotal"></span></p>
+            <p>Tax: $<span id="confirm-tax"></span></p>
+            <p><strong>Total Paid: $<span id="confirm-total"></span></strong></p>
+            <p class="checkout-note">A confirmation email has been sent to you.</p>
+        </section>
+
+        <button class="booking-continue-button" type="button"
+                onclick="window.location.href='/pages/public/Home_Page.html'">
+            Back to Home
+        </button>
+    </main>
+</body>
+</html>

@@ -1,53 +1,23 @@
-const CHECKOUT_KEY = "ces-checkout";
-const PRICES = { adult: 12, child: 8, senior: 9 };
+/* Booking -> checkout -> payment -> confirmation. Order data lives on the server (seat holds + session);
+   the backend re-checks seats, prices, email and card at every step. */
+const TICKET_TYPES = ["ADULT", "CHILD", "SENIOR"];
+const EMAIL_PATTERN = /^[^ @]+@[^ @]+[.][^ @]+$/;
 
-function getOrder() {
-    try {
-        return JSON.parse(sessionStorage.getItem(CHECKOUT_KEY));
-    } catch {
-        return null;
-    }
+function money(value) {
+    return Number(value).toFixed(2);
 }
 
-function saveOrder(order) {
-    sessionStorage.setItem(CHECKOUT_KEY, JSON.stringify(order));
+function showError(id, message) {
+    const element = document.getElementById(id);
+    if (!element) return;
+    element.textContent = message || "";
+    element.hidden = !message;
 }
 
-function ticketCount(order) {
-    return order.adult + order.child + order.senior;
-}
-
-function orderTotal(order) {
-    return Object.keys(PRICES).reduce(function (sum, type) {
-        return sum + order[type] * PRICES[type];
-    }, 0);
-}
-
-function validOrder(order) {
-    if (!order || typeof order.movie !== "string" ||
-        !order.movie.trim() || !order.date || !order.time ||
-        !Number.isSafeInteger(order.showId) || order.showId <= 0 ||
-        typeof order.showroom !== "string" || !order.showroom.trim() ||
-        !Array.isArray(order.seats)) {
-        return false;
-    }
-
-    const quantitiesValid = Object.keys(PRICES).every(function (type) {
-        return Number.isSafeInteger(order[type]) &&
-            order[type] >= 0 && order[type] <= 40;
-    });
-
-    if (!quantitiesValid) return false;
-
-    const count = ticketCount(order);
-
-    return count > 0 && count <= 40 &&
-        order.seats.length === count &&
-        new Set(order.seats).size === count &&
-        order.seats.every(function (seat) {
-            return typeof seat === "string" &&
-                /^[A-Z]+[1-9][0-9]*$/.test(seat);
-        });
+/* An expired or empty booking sends the customer back to start again. */
+function restartBooking(message) {
+    alert(message || "Please select your tickets and seats first.");
+    location.replace("/pages/public/Home_Page.html");
 }
 
 function setText(id, value) {
@@ -64,33 +34,25 @@ function setupBooking() {
     const button = document.getElementById("proceed-to-checkout");
     if (!button) return;
 
-    button.addEventListener("click", function () {
-        const quantities = {};
+    button.addEventListener("click", async function () {
+        const tickets = {};
 
-        for (const type of Object.keys(PRICES)) {
-            const input = document.getElementById(type + "-ticket");
+        for (const type of TICKET_TYPES) {
+            const input = document.getElementById(type.toLowerCase() + "-ticket");
 
             if (!input || !/^[0-9]+$/.test(input.value.trim())) {
                 alert("Enter valid ticket quantities.");
                 return;
             }
-
-            const quantity = Number(input.value);
-
-            if (!Number.isSafeInteger(quantity) || quantity > 40) {
-                alert("Enter a quantity between 0 and 40.");
-                return;
-            }
-
-            quantities[type] = quantity;
+            tickets[type] = Number(input.value);
         }
 
-        const count = Object.values(quantities).reduce(function (a, b) {
+        const count = Object.values(tickets).reduce(function (a, b) {
             return a + b;
         }, 0);
 
-        if (count < 1 || count > 40) {
-            alert("Select between 1 and 40 tickets.");
+        if (count < 1) {
+            alert("Select at least 1 ticket.");
             return;
         }
 
@@ -98,45 +60,41 @@ function setupBooking() {
             document.querySelectorAll(".booking-seat.selected")
         );
 
-        if (selected.some(function (seat) {
-            return seat.disabled || seat.classList.contains("taken");
-        })) {
-            CES.toast("A selected seat is unavailable.", "error");
-            return;
-        }
-
-        const seats = selected.map(function (seat) {
-            return seat.textContent.trim();
-        });
-
-        if (seats.length !== count) {
-            CES.toast(seats.length > count
+        if (selected.length !== count) {
+            CES.toast(selected.length > count
                 ? "You can select only " + count + " seats for your tickets."
                 : "Select all " + count + " seats before continuing.", "error");
             return;
         }
 
-        const params = new URLSearchParams(location.search);
+        const showId = Number(new URLSearchParams(location.search).get("showId"));
+        const seatIds = selected.map(function (seat) {
+            return Number(seat.dataset.seatId);
+        });
 
-        const order = {
-            movie: readText("booking-movie-title"),
-            date: readText("booking-date") || params.get("date"),
-            time: readText("booking-showtime") || params.get("time"),
-            showId: Number(params.get("showId")),
-            showroom: readText("booking-showroom"),
-            seats: seats,
-            adult: quantities.adult,
-            child: quantities.child,
-            senior: quantities.senior,
-            bookingUrl: location.pathname + location.search
-        };
+        button.disabled = true;
 
-        if (!validOrder(order)) {
-            CES.toast("Please select a valid movie and showtime.", "error");
+        const started = await CES.api("/api/booking/start", {
+            method: "POST", body: { showId, tickets }
+        });
+        if (!started.ok) {
+            button.disabled = false;
+            CES.toast(started.data.error, "error");
             return;
         }
 
-        saveOrder(order);
+        const reserved = await CES.api("/api/booking/seats", {
+            method: "POST", body: { showId, tickets, seatIds }
+        });
+        if (!reserved.ok) {
+            button.disabled = false;
+            CES.toast(reserved.data.error, "error");
+            if (reserved.status === 409) {
+                setTimeout(function () { location.reload(); }, 1800);
+            }
+            return;
+        }
+
         location.href = "/pages/public/Checkout_Page.html";
     });
 }
@@ -151,7 +109,7 @@ async function requireCustomer() {
         return null;
     }
 
-    if (!user) {
+    if (!user || user.role !== "CUSTOMER") {
         const next = encodeURIComponent(
             location.pathname + location.search
         );
@@ -163,24 +121,19 @@ async function requireCustomer() {
     return user;
 }
 
-function renderTickets(order) {
-    const container = document.getElementById("order-tickets");
+function renderTickets(tickets, containerId) {
+    const container = document.getElementById(containerId);
     container.replaceChildren();
 
-    Object.keys(PRICES).forEach(function (type) {
-        if (order[type] === 0) return;
-
+    tickets.forEach(function (ticket) {
         const row = document.createElement("div");
         row.className = "checkout-ticket-row";
 
         const label = document.createElement("span");
-        label.textContent =
-            type.charAt(0).toUpperCase() +
-            type.slice(1) + " x " + order[type];
+        label.textContent = ticket.label + " x " + ticket.quantity;
 
         const price = document.createElement("span");
-        price.textContent = "$" +
-            (order[type] * PRICES[type]).toFixed(2);
+        price.textContent = "$" + money(ticket.lineTotal);
 
         row.append(label, price);
         container.appendChild(row);
@@ -191,26 +144,27 @@ async function setupCheckout() {
     const form = document.getElementById("checkout-form");
     if (!form) return;
 
-    const order = getOrder();
-
-    if (!validOrder(order)) {
-        alert("Please select your tickets and seats first.");
-        location.replace("/pages/public/Home_Page.html");
-        return;
-    }
-
     const user = await requireCustomer();
     if (!user) return;
 
-    setText("order-movie", order.movie);
-    setText("order-date", order.date);
-    setText("order-time", order.time);
-    setText("order-showroom", order.showroom);
-    setText("order-seats", order.seats.join(", "));
-    setText("order-count", ticketCount(order));
-    setText("order-total", orderTotal(order).toFixed(2));
+    const result = await CES.api("/api/booking/order-summary");
+    if (!result.ok) {
+        restartBooking(result.data.error);
+        return;
+    }
+    const order = result.data;
 
-    renderTickets(order);
+    setText("order-movie", order.movie.title);
+    setText("order-date", order.show.date);
+    setText("order-time", order.show.timeLabel);
+    setText("order-showroom", order.show.showroom);
+    setText("order-seats", order.seats.map(function (seat) {
+        return seat.label;
+    }).join(", "));
+    setText("order-count", order.ticketCount);
+    setText("order-total", money(order.totalBeforeTax));
+
+    renderTickets(order.tickets, "order-tickets");
 
     const email = document.getElementById("checkout-email");
     email.value = order.email || user.email || "";
@@ -218,54 +172,91 @@ async function setupCheckout() {
     document.getElementById("back-to-booking").addEventListener(
         "click",
         function () {
-            location.href = order.bookingUrl &&
-                order.bookingUrl.startsWith("/pages/public/Booking_Page.html")
-                ? order.bookingUrl
-                : "/pages/public/Home_Page.html";
+            location.href = "/pages/public/Booking_Page.html?showId=" + order.show.showId;
         }
     );
 
-    form.addEventListener("submit", function (event) {
+    form.addEventListener("submit", async function (event) {
         event.preventDefault();
+        showError("checkout-error", "");
 
         const value = email.value.trim();
-        const error = document.getElementById("checkout-error");
-        error.hidden = true;
-
-        if (value.length > 254 ||
-            !/^[^ @]+@[^ @]+[.][^ @]+$/.test(value)) {
-            error.textContent = "Enter a valid email address.";
-            error.hidden = false;
+        if (value.length > 254 || !EMAIL_PATTERN.test(value)) {
+            showError("checkout-error", "Enter a valid email address.");
             return;
         }
 
-        order.email = value;
-        saveOrder(order);
+        const saved = await CES.api("/api/booking/email", {
+            method: "POST", body: { email: value }
+        });
+        if (!saved.ok) {
+            if (saved.data.expired || saved.data.noSelection) {
+                restartBooking(saved.data.error);
+                return;
+            }
+            showError("checkout-error",
+                (saved.data.errors && saved.data.errors.email) || saved.data.error);
+            return;
+        }
+
         location.href = "/pages/public/Payment_Page.html";
     });
 }
 
 async function setupPayment() {
-    if (!document.getElementById("payment-movie")) return;
-
-    const order = getOrder();
-
-    if (!validOrder(order) || typeof order.email !== "string" ||
-        !/^[^ @]+@[^ @]+[.][^ @]+$/.test(order.email)) {
-        location.replace("/pages/public/Checkout_Page.html");
-        return;
-    }
+    const form = document.getElementById("payment-form");
+    if (!form) return;
 
     const user = await requireCustomer();
     if (!user) return;
 
-    setText("payment-movie", order.movie);
-    setText("payment-date", order.date);
-    setText("payment-time", order.time);
-    setText("payment-showroom", order.showroom);
-    setText("payment-seats", order.seats.join(", "));
-    setText("payment-email", order.email);
-    setText("payment-total", orderTotal(order).toFixed(2));
+    const result = await CES.api("/api/booking/payment");
+    if (!result.ok) {
+        if (result.data.needsEmail) {
+            location.replace("/pages/public/Checkout_Page.html");
+        } else {
+            restartBooking(result.data.error);
+        }
+        return;
+    }
+    const page = result.data;
+    const order = page.order;
+
+    setText("payment-movie", order.movie.title);
+    setText("payment-date", order.show.date);
+    setText("payment-time", order.show.timeLabel);
+    setText("payment-showroom", order.show.showroom);
+    setText("payment-seats", order.seats.map(function (seat) {
+        return seat.label;
+    }).join(", "));
+    setText("payment-email", page.email);
+    setText("payment-subtotal", money(page.subtotal));
+    setText("payment-tax", money(page.tax));
+    setText("payment-total", money(page.total));
+    setText("payment-hold", page.holdMinutes);
+
+    const cardSelect = document.getElementById("saved-card");
+    const newCardFields = document.getElementById("new-card-fields");
+
+    page.savedCards.forEach(function (card) {
+        const option = document.createElement("option");
+        option.value = card.id;
+        option.textContent = card.brand + " ending in " + card.lastFour +
+            " (exp " + String(card.expMonth).padStart(2, "0") + "/" + card.expYear + ")";
+        cardSelect.appendChild(option);
+    });
+
+    const newOption = document.createElement("option");
+    newOption.value = "";
+    newOption.textContent = "Use a new card";
+    cardSelect.appendChild(newOption);
+    cardSelect.value = page.savedCards.length ? String(page.savedCards[0].id) : "";
+
+    function syncCardFields() {
+        newCardFields.hidden = cardSelect.value !== "";
+    }
+    cardSelect.addEventListener("change", syncCardFields);
+    syncCardFields();
 
     document.getElementById("back-to-checkout").addEventListener(
         "click",
@@ -273,10 +264,79 @@ async function setupPayment() {
             location.href = "/pages/public/Checkout_Page.html";
         }
     );
+
+    const payButton = document.getElementById("pay-button");
+
+    form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        showError("payment-error", "");
+
+        const body = {};
+        if (cardSelect.value !== "") {
+            body.cardId = Number(cardSelect.value);
+        } else {
+            body.card = {
+                cardholderName: document.getElementById("card-name").value.trim(),
+                number: document.getElementById("card-number").value.trim(),
+                expiration: document.getElementById("card-expiry").value,
+                cvv: document.getElementById("card-cvv").value.trim()
+            };
+            body.saveCard = document.getElementById("save-card").checked;
+        }
+
+        payButton.disabled = true;
+        const paid = await CES.api("/api/booking/pay", { method: "POST", body });
+
+        if (!paid.ok) {
+            payButton.disabled = false;
+            if (paid.data.expired || paid.data.noSelection) {
+                restartBooking(paid.data.error);
+                return;
+            }
+            const details = Object.values(paid.data.errors || {}).join(" ");
+            showError("payment-error", details || paid.data.error);
+            return;
+        }
+
+        form.reset();  // don't leave card details in the page
+        const bookingId = Number(paid.data.order.orderNumber.replace("CES-", ""));
+        location.replace("/pages/public/Confirmation_Page.html?order=" + bookingId);
+    });
+}
+
+async function setupConfirmation() {
+    if (!document.getElementById("confirm-number")) return;
+
+    const user = await requireCustomer();
+    if (!user) return;
+
+    const bookingId = Number(new URLSearchParams(location.search).get("order"));
+    const result = Number.isSafeInteger(bookingId) && bookingId > 0
+        ? await CES.api("/api/booking/confirmation/" + bookingId)
+        : { ok: false, data: { error: "That order wasn't found." } };
+
+    if (!result.ok) {
+        showError("confirm-error", result.data.error);
+        document.getElementById("confirm-details").hidden = true;
+        return;
+    }
+
+    const order = result.data.order;
+    setText("confirm-number", order.orderNumber);
+    setText("confirm-movie", order.movie.title);
+    setText("confirm-date", order.show.date);
+    setText("confirm-time", order.show.timeLabel);
+    setText("confirm-showroom", order.show.showroom);
+    setText("confirm-seats", order.seats.join(", "));
+    setText("confirm-subtotal", money(order.subtotal));
+    setText("confirm-tax", money(order.tax));
+    setText("confirm-total", money(order.total));
+    renderTickets(order.tickets, "confirm-tickets");
 }
 
 document.addEventListener("DOMContentLoaded", function () {
     setupBooking();
     setupCheckout();
     setupPayment();
+    setupConfirmation();
 });

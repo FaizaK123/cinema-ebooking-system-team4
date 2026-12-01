@@ -29,31 +29,44 @@
             <p><strong>Showroom:</strong> <span id="payment-showroom"></span></p>
             <p><strong>Seats:</strong> <span id="payment-seats"></span></p>
             <p><strong>Email:</strong> <span id="payment-email"></span></p>
-            <p><strong>Subtotal: $<span id="payment-total"></span></strong></p>
+            <p>Subtotal: $<span id="payment-subtotal"></span></p>
+            <p>Tax: $<span id="payment-tax"></span></p>
+            <p><strong>Total: $<span id="payment-total"></span></strong></p>
+            <p class="checkout-note">Your seats are held for <span id="payment-hold"></span> minutes of inactivity.</p>
         </section>
 
         <section class="booking-summary-section">
             <h2>Payment Method</h2>
 
+            <form id="payment-form" novalidate>
+                <label for="saved-card">Card</label>
+                <select id="saved-card" class="checkout-input"></select>
+
+                <div id="new-card-fields">
+                    <label for="card-name">Name on Card</label>
+                    <input id="card-name" class="checkout-input" autocomplete="cc-name" maxlength="60">
+
+                    <label for="card-number">Card Number</label>
+                    <input id="card-number" class="checkout-input" inputmode="numeric" autocomplete="cc-number" maxlength="23">
+
+                    <label for="card-expiry">Expiration Date</label>
+                    <input id="card-expiry" class="checkout-input" type="month" autocomplete="cc-exp">
+
+                    <label for="card-cvv">CVV</label>
+                    <input id="card-cvv" class="checkout-input" inputmode="numeric" autocomplete="cc-csc" maxlength="4">
+
+                    <label><input id="save-card" type="checkbox"> Save this card to my account</label>
+                </div>
+
+                <p id="payment-error" class="checkout-error" role="alert" hidden></p>
+
+                <button id="pay-button" type="submit" class="booking-continue-button">
+                    Complete Payment
+                </button>
+            </form>
+
             <p class="checkout-note">
-                Payment processing will be available in the final sprint.
-            </p>
-
-            <label for="card-number">Card Number</label>
-            <input id="card-number" class="checkout-input" placeholder="Payment unavailable" disabled>
-
-            <label for="card-expiry">Expiration Date</label>
-            <input id="card-expiry" class="checkout-input" placeholder="MM/YY" disabled>
-
-            <label for="card-cvv">CVV</label>
-            <input id="card-cvv" class="checkout-input" placeholder="CVV" disabled>
-
-            <button type="button" class="booking-continue-button" disabled>
-                Complete Payment
-            </button>
-
-            <p class="checkout-note">
-                Demo only. No payment has been processed or booking confirmed.
+                Demo gateway: no real charge is made. A card ending in 0002 is declined.
             </p>
         </section>
 

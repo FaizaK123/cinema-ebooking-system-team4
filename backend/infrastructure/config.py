@@ -70,6 +70,11 @@ MAX_PAYMENT_CARDS = 3
 # Seat holds: seats a customer picks stay reserved for them (and show as unavailable to everyone
 # else) for this many minutes. Every checkout step renews the hold; an idle hold is released.
 SEAT_HOLD_MINUTES = 5
+# How often the background sweeper frees seats whose hold has expired (seconds).
+SEAT_SWEEP_SECONDS = 30
+
+# Sales tax added to the ticket subtotal at payment.
+TAX_RATE = 0.07
 
 # Recommendation Service (AI only). With OPENAI_API_KEY set, OpenAI picks the movies; with
 # ANTHROPIC_API_KEY set instead, Claude does. With neither, recommendations are unavailable.

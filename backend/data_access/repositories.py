@@ -609,6 +609,86 @@ class SeatRepository:
             (until_iso, show_id, token, now_iso),
         )
 
+    @staticmethod
+    def release_expired(conn, now_iso):
+        """Automatic unlocking: frees every HELD seat whose hold has run out. Returns how many were freed."""
+        cursor = conn.execute(
+            "UPDATE show_seats SET status = 'AVAILABLE', held_by = NULL, held_until = NULL "
+            "WHERE status = 'HELD' AND (held_until IS NULL OR held_until <= ?)",
+            (now_iso,),
+        )
+        return cursor.rowcount
+
+    @staticmethod
+    def show_seat_ids(conn, show_id, seat_ids):
+        """{seat_id: show_seat_id} for these seats of the showtime."""
+        rows = conn.execute(
+            f"SELECT seat_id, show_seat_id FROM show_seats WHERE show_id = ? AND seat_id IN ({_placeholders(seat_ids)})",
+            (show_id, *seat_ids),
+        ).fetchall()
+        return {row["seat_id"]: row["show_seat_id"] for row in rows}
+
+    @staticmethod
+    def book(conn, show_id, seat_ids, token, now_iso):
+        """Turn this token's unexpired holds into BOOKED seats. Returns False unless every seat was booked."""
+        cursor = conn.execute(
+            "UPDATE show_seats SET status = 'BOOKED', held_by = NULL, held_until = NULL "
+            f"WHERE show_id = ? AND seat_id IN ({_placeholders(seat_ids)}) "
+            "AND status = 'HELD' AND held_by = ? AND held_until > ?",
+            (show_id, *seat_ids, token, now_iso),
+        )
+        return cursor.rowcount == len(seat_ids)
+
+
+class OrderRepository:
+    """Bookings, their tickets and their payments (the final order)."""
+
+    @staticmethod
+    def create_booking(conn, customer_id, total_amount, status="CONFIRMED"):
+        cursor = conn.execute(
+            "INSERT INTO bookings (customer_id, status, total_amount) VALUES (?, ?, ?)",
+            (customer_id, status, total_amount),
+        )
+        return cursor.lastrowid
+
+    @staticmethod
+    def add_ticket(conn, booking_id, show_seat_id, ticket_type_id, price_paid):
+        conn.execute(
+            "INSERT INTO tickets (booking_id, show_seat_id, ticket_type_id, price_paid) VALUES (?, ?, ?, ?)",
+            (booking_id, show_seat_id, ticket_type_id, price_paid),
+        )
+
+    @staticmethod
+    def add_payment(conn, booking_id, amount, status, paid_at, provider_reference):
+        conn.execute(
+            "INSERT INTO payments (booking_id, amount, status, paid_at, provider_reference) VALUES (?, ?, ?, ?, ?)",
+            (booking_id, amount, status, paid_at, provider_reference),
+        )
+
+    @staticmethod
+    def find_for_customer(conn, booking_id, customer_id):
+        """The order with its show, movie, seats and payment, or None if it isn't this customer's."""
+        booking = conn.execute(
+            "SELECT booking_id, booking_date, status, total_amount FROM bookings "
+            "WHERE booking_id = ? AND customer_id = ?",
+            (booking_id, customer_id),
+        ).fetchone()
+        if booking is None:
+            return None
+        tickets = conn.execute(
+            "SELECT t.price_paid, tt.category, se.row_label, se.seat_number, ss.show_id "
+            "FROM tickets t JOIN ticket_types tt ON tt.ticket_type_id = t.ticket_type_id "
+            "JOIN show_seats ss ON ss.show_seat_id = t.show_seat_id JOIN seats se ON se.seat_id = ss.seat_id "
+            "WHERE t.booking_id = ? ORDER BY se.row_label, se.seat_number",
+            (booking_id,),
+        ).fetchall()
+        payment = conn.execute(
+            "SELECT amount, status, paid_at, provider_reference FROM payments WHERE booking_id = ? "
+            "ORDER BY payment_id DESC LIMIT 1",
+            (booking_id,),
+        ).fetchone()
+        return {"booking": booking, "tickets": tickets, "payment": payment}
+
 
 class TicketTypeRepository:
     @staticmethod

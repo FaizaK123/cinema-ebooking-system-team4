@@ -9,11 +9,14 @@ Layers:
     backend/recommendation_service/  separate Recommendation Service component (AI engines: OpenAI or Claude)
 """
 import os
+import threading
+import time
 from datetime import timedelta
 from urllib.parse import quote
 
 from flask import Flask, jsonify, redirect, request, send_from_directory
 
+from backend.application.services import booking as booking_service
 from backend.infrastructure import config
 from backend.infrastructure.email_service import EmailService
 from backend.infrastructure.security import current_user
@@ -98,7 +101,24 @@ def home():
     return send_from_directory(config.FRONTEND_DIR / "pages" / "public", "Home_Page.html")
 
 
+def _sweep_expired_holds():
+    """Background loop: automatically unlock seats whose hold has expired."""
+    while True:
+        time.sleep(config.SEAT_SWEEP_SECONDS)
+        try:
+            freed = booking_service.release_expired_holds()
+            if freed:
+                print(f"[seats] Released {freed} expired seat hold(s).")
+        except Exception as error:  # never let the sweeper thread die
+            print(f"[seats] Could not release expired holds: {error}")
+
+
+def start_hold_sweeper():
+    threading.Thread(target=_sweep_expired_holds, name="seat-hold-sweeper", daemon=True).start()
+
+
 if __name__ == "__main__":
     if os.environ.get("WERKZEUG_RUN_MAIN") == "true":  # the reloader starts this file twice; check once
         EmailService.check_connection()
+        start_hold_sweeper()
     app.run(debug=True)
