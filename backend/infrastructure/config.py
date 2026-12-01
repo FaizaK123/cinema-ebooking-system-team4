@@ -76,6 +76,14 @@ SEAT_SWEEP_SECONDS = 30
 # Sales tax added to the ticket subtotal at payment.
 TAX_RATE = 0.07
 
+# Recommendation Service (AI only). With OPENAI_API_KEY set, OpenAI picks the movies; with
+# ANTHROPIC_API_KEY set instead, Claude does. With neither, recommendations are unavailable.
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-5.4-mini")
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+RECOMMENDER_MODEL = os.environ.get("RECOMMENDER_MODEL", "claude-opus-5-5")
+RECOMMENDATION_COUNT = 6
+
 # Movie posters uploaded by the admin are saved here (served at /images/uploads/...).
 POSTER_UPLOAD_DIR = FRONTEND_DIR / "images" / "uploads"
 MAX_POSTER_BYTES = 5 * 1024 * 1024

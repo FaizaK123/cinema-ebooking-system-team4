@@ -33,6 +33,17 @@ def service_response(result):
     return jsonify(result.data), result.status
 
 
+def recommendations_response(result):
+    """{"source": "ai" | "saved", "movies": [movie fields + matchScore + reason]}"""
+    if result.status != 200:
+        return service_response(result)
+    movies = [
+        {**movie_to_dict(row), "matchScore": row["rec_score"], "reason": row["reason"]}
+        for row in result.data["rows"]
+    ]
+    return jsonify({"source": result.data["source"], "movies": movies}), result.status
+
+
 def movies_response(result, single=False):
     if result.status != 200:
         return service_response(result)

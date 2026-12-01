@@ -5,6 +5,7 @@ from backend.data_access.repositories import (
     CardRepository,
     FavoriteRepository,
     MovieRepository,
+    RecommendationRepository,
     UserRepository,
 )
 from backend.application.services.results import ServiceResult
@@ -189,6 +190,7 @@ def add_favorite(user, movie_id):
         if movie is None:
             return ServiceResult({"error": "That movie wasn't found."}, 404)
         FavoriteRepository.add_movie(conn, user.id, movie_id)
+        RecommendationRepository.clear(conn, user.id)  # taste changed: recommend again next time
     return ServiceResult({"message": f"{movie['title']} was added to your favorites."}, 201)
 
 
@@ -196,6 +198,7 @@ def remove_favorite(user, movie_id):
     with db_transaction() as conn:
         movie = MovieRepository.find(conn, movie_id)
         FavoriteRepository.remove_movie(conn, user.id, movie_id)
+        RecommendationRepository.clear(conn, user.id)
     title = movie["title"] if movie else "The movie"
     return ServiceResult({"message": f"{title} was removed from your favorites."})
 
@@ -219,4 +222,5 @@ def save_genre_preferences(user, genres):
         if unknown:
             return ServiceResult({"error": f"Unknown genre: {unknown[0]}"}, 400)
         FavoriteRepository.replace_genres(conn, user.id, sorted(set(genres)))
+        RecommendationRepository.clear(conn, user.id)
     return ServiceResult({"message": "Your movie preferences have been saved."})

@@ -87,7 +87,55 @@ if (new URLSearchParams(window.location.search).get("loggedOut") === "1") {
     CES.toast("You have been logged out.");
 }
 
+/* - Recommended for You (signed-in customers only) */
+async function loadRecommendations(refresh = false) {
+    const section = document.querySelector(".homepage-movie-recommended-section");
+    if (!section) return;
+    const user = await CES.currentUser();
+    if (!user || user.role !== "CUSTOMER") return;
+
+    const container = section.querySelector(".homepage-posters-section.recommended");
+    const status = section.querySelector(".recommendations-status");
+    const refreshButton = section.querySelector(".recommendations-refresh-button");
+    const template = cardTemplates[".homepage-posters-section.current"];
+    if (!template) return;
+
+    section.hidden = false;
+    refreshButton.disabled = true;
+    status.textContent = "Finding movies you'll love...";
+    if (refresh) container.innerHTML = "";
+
+    const result = await CES.api(`/api/recommendations${refresh ? "?refresh=1" : ""}`);
+    refreshButton.disabled = false;
+    if (!result.ok) {
+        status.textContent = "Recommendations aren't available right now.";
+        return;
+    }
+
+    const movies = result.data.movies;
+    status.textContent = movies.length === 0
+        ? "Add some favorites or pick your favorite genres on your profile to get recommendations."
+        : "";
+    container.innerHTML = "";
+    movies.forEach((movie) => {
+        const card = createMovieCard(movie, template, { showShowtimes: movie.isCurrent });
+        const reason = document.createElement("p");
+        reason.className = "recommendation-reason";
+        reason.textContent = movie.reason;
+        card.querySelector(".movie-title").after(reason);
+        container.appendChild(card);
+    });
+    markFavoriteHearts();
+}
+
+const recommendationsRefreshButton = document.querySelector(".recommendations-refresh-button");
+if (recommendationsRefreshButton) {
+    recommendationsRefreshButton.addEventListener("click", () => loadRecommendations(true));
+}
+
 loadHomeMovies()
+    .then(() => loadRecommendations())
+    .catch((error) => console.error("Could not load movies:", error));
 
 window.addEventListener("pageshow", (event) => {
     if (event.persisted && document.querySelector(".homepage-posters-section")) {

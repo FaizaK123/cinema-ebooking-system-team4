@@ -10,3 +10,5 @@ from pathlib import Path
 _TEST_DIR = Path(tempfile.mkdtemp(prefix="ces-tests-"))
 os.environ["CES_DB_PATH"] = str(_TEST_DIR / "test.db")  # not backend/movies.db
 os.environ["SMTP_HOST"] = ""                            # emails go to the outbox folder, never over the network
+os.environ["OPENAI_API_KEY"] = ""                       # tests never call a real AI service
+os.environ["ANTHROPIC_API_KEY"] = ""
