@@ -666,6 +666,24 @@ class OrderRepository:
         )
 
     @staticmethod
+    def booking_for_seats(conn, customer_id, show_id, seat_ids):
+        """The id of this customer's confirmed booking that holds every one of these seats, or None.
+
+        Lets a repeated Pay request (double click, network retry) find the order it already created.
+        """
+        rows = conn.execute(
+            "SELECT DISTINCT b.booking_id FROM tickets t JOIN bookings b ON b.booking_id = t.booking_id "
+            "JOIN show_seats ss ON ss.show_seat_id = t.show_seat_id "
+            f"WHERE b.customer_id = ? AND b.status = 'CONFIRMED' AND ss.show_id = ? AND ss.seat_id IN ({_placeholders(seat_ids)})",
+            (customer_id, show_id, *seat_ids),
+        ).fetchall()
+        if len(rows) != 1:
+            return None
+        booking_id = rows[0]["booking_id"]
+        count = conn.execute("SELECT COUNT(*) FROM tickets WHERE booking_id = ?", (booking_id,)).fetchone()[0]
+        return booking_id if count == len(seat_ids) else None
+
+    @staticmethod
     def find_for_customer(conn, booking_id, customer_id):
         """The order with its show, movie, seats and payment, or None if it isn't this customer's."""
         booking = conn.execute(
