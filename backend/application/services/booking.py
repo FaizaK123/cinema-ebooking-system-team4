@@ -1,14 +1,15 @@
 """Booking use cases: showtime details, seat map, ticket + seat selection, order summary, payment page.
 
 Flow:  Movie -> Showtime -> start_booking (ticket counts) -> seat map -> select_seats -> checkout
-       (login required) -> order summary -> confirm_email -> payment page (mockup).
+       (login required) -> order summary -> confirm_email -> payment page -> pay (place the order).
 
 Anyone can pick seats without an account. The picked seats are *held* (show_seats.status = 'HELD')
 for the browser session that picked them, and show as unavailable to everybody else. A hold lasts
-config.SEAT_HOLD_MINUTES and every checkout step renews it; an abandoned hold frees itself. Nothing
-becomes BOOKED in this sprint because payment and final confirmation come later.
+config.SEAT_HOLD_MINUTES and every checkout step renews it; an abandoned hold frees itself. Seats
+become BOOKED only in pay(), in the same transaction that records the booking, tickets and payment.
 """
 import re
+import sqlite3
 from datetime import datetime
 
 from backend.application.services.results import ServiceResult
@@ -39,6 +40,14 @@ TICKET_LABELS = {"ADULT": "Adult", "CHILD": "Child", "SENIOR": "Senior"}
 
 class _SeatsTaken(Exception):
     """Raised inside a transaction so that it rolls back when a chosen seat is no longer free."""
+
+
+class _PaymentDeclined(Exception):
+    """Raised inside the pay() transaction so the booked seats, booking and tickets are rolled back."""
+
+    def __init__(self, message):
+        super().__init__(message)
+        self.message = message
 
 
 def _error(message, status=400, **extra):
@@ -494,16 +503,52 @@ def _order_payload(order_number, summary, subtotal, tax, total, payment_method):
     }
 
 
-def pay(user, data):
-    """Charge the card, turn the held seats into BOOKED, record the order and email the confirmation.
+def _already_paid(user, booking_id):
+    """A repeated Pay request for an order that already went through: return that order, charge nothing."""
+    result = get_confirmation(user, booking_id)
+    if result.status != 200:
+        return None
+    return ServiceResult({
+        "message": "This order was already paid. You were not charged again.",
+        "order": result.data["order"],
+        "email": None,
+        "emailSent": False,
+        "alreadyPaid": True,
+    })
 
-    Everything that changes the database happens in one transaction, so a failure never leaves a
-    payment without seats or seats without a payment.
+
+def pay(user, data):
+    """Place the order: book the held seats, record the booking and its tickets, charge the card, record the payment.
+
+    Everything that changes the database happens in one transaction (BEGIN IMMEDIATE, so two checkouts
+    can't interleave). The card is charged last, after the seats are booked and the tickets written, so
+    any failure before the charge rolls back with nothing charged. A declined card also rolls back and
+    leaves the seats held so the customer can try another card.
     """
     data = data if isinstance(data, dict) else {}
+    draft = booking_session.get_booking()
+
+    # A repeat of a request that already succeeded (double click, retry after the session was cleared).
+    if draft is None or not draft.get("seatIds"):
+        previous = booking_session.last_order()
+        repeat = _already_paid(user, previous) if previous else None
+        if repeat:
+            return repeat
+    else:
+        conn = get_db_connection()
+        try:
+            previous = OrderRepository.booking_for_seats(conn, user.id, draft["showId"], draft["seatIds"])
+        finally:
+            conn.close()
+        if previous:
+            booking_session.clear_booking()
+            booking_session.remember_order(previous)
+            return _already_paid(user, previous)
+
+    charge = None
     try:
         with db_transaction() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("BEGIN IMMEDIATE")  # one checkout at a time: nobody can book these seats under us
             draft, problem = _checkout_draft(conn)
             if problem:
                 return problem
@@ -515,16 +560,19 @@ def pay(user, data):
                 return _errors_result(errors)
 
             summary = _selection_summary(conn, draft)
+            if not (len(summary["seats"]) == len(draft["seatIds"]) == summary["ticketCount"]):
+                booking_session.clear_booking()
+                return _error("Your seat selection is no longer valid. Please select your seats again.",
+                              409, noSelection=True)
             subtotal, tax, total = _totals(summary["totalBeforeTax"])
-            charge = PaymentGateway.charge(round(total * 100), last_four)
-            if not charge.approved:
-                return _error(charge.message, 402, paymentFailed=True)  # seats stay held so they can retry
 
+            # 1. Seats: HELD by this session and unexpired -> BOOKED (all of them or none).
             token = booking_session.hold_token()
             now = utc_now_iso()
             if not SeatRepository.book(conn, draft["showId"], draft["seatIds"], token, now):
                 raise _SeatsTaken()
 
+            # 2. The booking and one ticket per seat.
             ticket_types = TicketTypeRepository.all(conn)
             show_seat_ids = SeatRepository.show_seat_ids(conn, draft["showId"], draft["seatIds"])
             booking_id = OrderRepository.create_booking(conn, user.id, total)
@@ -533,16 +581,38 @@ def pay(user, data):
                     conn, booking_id, show_seat_ids[seat["seatId"]],
                     ticket_types[category]["id"], ticket_types[category]["price"],
                 )
-            OrderRepository.add_payment(conn, booking_id, total, "PAID", now, charge.reference)
-
             if card_to_save and data.get("saveCard") and CardRepository.count(conn, user.id) < config.MAX_PAYMENT_CARDS:
                 CardRepository.add(conn, user.id, card_to_save, encrypt_card_number(card_to_save["number"]))
+
+            # 3. Charge last. A decline rolls back steps 1-2, so the seats go back to HELD for this session.
+            charge = PaymentGateway.charge(round(total * 100), last_four)
+            if not charge.approved:
+                raise _PaymentDeclined(charge.message)
+
+            # 4. The payment record; the commit at the end of this block makes the whole order permanent.
+            OrderRepository.add_payment(conn, booking_id, total, "PAID", now, charge.reference)
+    except _PaymentDeclined as declined:
+        return _error(declined.message, 402, paymentFailed=True)
     except _SeatsTaken:
         booking_session.clear_booking()
         return _error("Your seat reservation expired before payment. You were not charged. Please select your seats again.",
                       409, expired=True)
+    except sqlite3.Error as error:
+        if charge is not None and charge.approved:
+            # The charge went through but the order couldn't be saved. The mock gateway has no refunds,
+            # so don't claim one: give the customer the payment reference to quote to the theater.
+            print(f"[booking] Order not saved after approved charge {charge.reference}: {error}")
+            return _error(
+                "Your payment was approved, but we couldn't save your booking. No seats were booked. "
+                f"Please contact the theater and quote payment reference {charge.reference}.",
+                500, paymentReference=charge.reference,
+            )
+        print(f"[booking] Order not saved, nothing charged: {error}")
+        return _error("We couldn't complete your booking because of a server problem. "
+                      "Your card was not charged and no seats were booked. Please try again.", 503)
 
     booking_session.clear_booking()
+    booking_session.remember_order(booking_id)
     order = _order_payload(f"CES-{booking_id:06d}", summary, subtotal, tax, total, method)
     order["paymentReference"] = charge.reference
     emailed = EmailService.send_order_confirmation(user.first_name, draft["email"], order)
