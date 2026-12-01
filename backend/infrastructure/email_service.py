@@ -111,11 +111,13 @@ class EmailService:
             f"Time:     {order['show']['timeLabel']}\n"
             f"Showroom: {order['show']['showroom']}\n"
             f"Seats:    {', '.join(order['seats'])}\n\n"
+            f"Ticket numbers: {', '.join(order.get('ticketNumbers', []))}\n"
             f"Tickets:\n{ticket_lines}\n\n"
             f"Subtotal: ${order['subtotal']:.2f}\n"
             f"Tax:      ${order['tax']:.2f}\n"
             f"Total:    ${order['total']:.2f}\n"
             f"Paid with: {order['paymentMethod']}\n\n"
+            f"Payment reference: {order.get('paymentReference') or 'N/A'}\n\n"
             "Please show this email at the theater. Enjoy the movie!\n"
         )
         return EmailService.send(to_address, f"Your Cinema E-Booking order {order['orderNumber']}", body)

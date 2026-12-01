@@ -644,6 +644,14 @@ class OrderRepository:
     """Bookings, their tickets and their payments (the final order)."""
 
     @staticmethod
+    def list_for_customer(conn, customer_id):
+        """Newest orders first; never expose another customer's bookings."""
+        return conn.execute(
+            "SELECT booking_id FROM bookings WHERE customer_id = ? "
+            "ORDER BY booking_date DESC, booking_id DESC", (customer_id,)
+        ).fetchall()
+
+    @staticmethod
     def create_booking(conn, customer_id, total_amount, status="CONFIRMED"):
         cursor = conn.execute(
             "INSERT INTO bookings (customer_id, status, total_amount) VALUES (?, ?, ?)",

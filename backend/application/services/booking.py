@@ -476,6 +476,19 @@ def _order_payload(order_number, summary, subtotal, tax, total, payment_method):
     }
 
 
+def get_order_history(user):
+    """List confirmed and past bookings for the authenticated customer."""
+    conn = get_db_connection()
+    try:
+        ids = [row["booking_id"] for row in OrderRepository.list_for_customer(conn, user.id)]
+    finally:
+        conn.close()
+    orders = []
+    for booking_id in ids:
+        result = get_confirmation(user, booking_id)
+        if result.status == 200:
+            orders.append(result.data["order"])
+    return ServiceResult({"orders": orders})
 def _already_paid(user, booking_id):
     """A repeated Pay request for an order that already went through: return that order, charge nothing."""
     result = get_confirmation(user, booking_id)
@@ -587,6 +600,9 @@ def pay(user, data):
     booking_session.clear_booking()
     booking_session.remember_order(booking_id)
     order = _order_payload(f"CES-{booking_id:06d}", summary, subtotal, tax, total, method)
+    receipt = get_confirmation(user, booking_id)
+    if receipt.status == 200:
+        order["ticketNumbers"] = receipt.data["order"]["ticketNumbers"]
     order["paymentReference"] = charge.reference
     emailed = EmailService.send_order_confirmation(user.first_name, draft["email"], order)
     return ServiceResult({
@@ -627,6 +643,8 @@ def get_confirmation(user, booking_id):
     payment = found["payment"]
     order = _order_payload(f"CES-{booking_id:06d}", summary, subtotal, round(total - subtotal, 2), total, None)
     order["status"] = found["booking"]["status"]
+    order["bookingDate"] = found["booking"]["booking_date"]
+    order["ticketNumbers"] = [f"TKT-{row['ticket_id']:06d}" for row in rows]
     order["paidAt"] = payment["paid_at"] if payment else None
     order["paymentReference"] = payment["provider_reference"] if payment else None
     order["ticketDetails"] = [

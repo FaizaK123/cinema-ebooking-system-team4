@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My Orders - Cinema E-Booking</title>
+    <link rel="stylesheet" href="/css/main.css">
+    <link rel="stylesheet" href="/css/profile.css">
+    <link rel="stylesheet" href="/css/order-history.css">
+    <script src="/js/api.js" defer></script>
+    <script src="/js/order-history.js" defer></script>
+</head>
+<body>
+    <nav class="nav-bar"><a class="order-home" href="/">CES</a></nav>
+    <main class="profile-page order-history">
+        <h1>My Order History</h1>
+        <p>All your cinema bookings, newest first.</p>
+        <a href="/pages/profile/Profile_Page.html">Back to Profile</a>
+        <p id="orders-status" role="status">Loading your orders...</p>
+        <div id="orders-list" aria-live="polite"></div>
+    </main>
+</body>
+</html>
